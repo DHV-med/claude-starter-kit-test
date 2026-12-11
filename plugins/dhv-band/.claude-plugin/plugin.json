@@ -1,6 +1,6 @@
 {
   "name": "dhv-band",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "A quiet row above the prompt: how long the chat's short-term memory stays warm, how full the chat is, on a pay-per-use seat what the chat has cost in dollars, a keep-active switch, check-work and test-the-idea buttons (/qa, /bulletproof) and a save-notes button. Before a message to a long chat gone cold, it asks first, with a send-anyway button. Once notes are saved, it asks whether to open the new chat and opens it on a yes",
   "author": {
     "name": "DHV"

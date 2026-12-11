@@ -14,9 +14,11 @@ export const MAX_ON_MS = 2 * 60 * MINUTE
 export const WORDS = {
   en: {
     warm: 'Active',
+    warmEnd: ' left',
     cold: 'Off',
     min: 'min',
     chat: 'Chat',
+    chatEnd: ' full',
     keepWarm: 'Keep active',
     keepWarmOn: 'Keeping active',
     handoff: 'Handoff',
@@ -34,9 +36,11 @@ export const WORDS = {
   },
   he: {
     warm: 'פעיל',
+    warmEnd: '',
     cold: 'כבוי',
     min: "דק'",
     chat: "צ'אט",
+    chatEnd: '',
     keepWarm: 'השאר פעיל',
     keepWarmOn: 'משאיר פעיל',
     handoff: 'סיכום',
@@ -195,7 +199,7 @@ export function remainingMs(now: number, replyAt: number, ttlMin: number | null)
   return replyAt + ttl * MINUTE - now
 }
 
-/** The clock's words and tone: "Active 42:10" while warm, "Off 12 min" after. */
+/** The clock's words and tone: "Active 42:10 left" while warm, "Off 12 min" after. */
 export function clockText(
   lang: Lang,
   now: number,
@@ -211,7 +215,7 @@ export function clockText(
     const ss = String(secs % 60).padStart(2, '0')
     // the last fifth of the lifetime gets the warning tone
     const tone: Tone = left <= (ttl * MINUTE) / 5 ? 'warning' : 'calm'
-    return { text: `${w.warm} ${mm}:${ss}`, tone }
+    return { text: `${w.warm} ${mm}:${ss}${w.warmEnd}`, tone }
   }
   const mins = Math.max(1, Math.ceil(-left / MINUTE))
   return { text: `${w.cold} ${mins} ${w.min}`, tone: 'cold' }
@@ -230,10 +234,10 @@ export function chatPercent(tokens: number): number {
   return Math.min(100, Math.floor((tokens / FULL_CHAT_TOKENS) * 100))
 }
 
-/** "Chat 31%". */
+/** "Chat 31% full". */
 export function chatText(lang: Lang, percent: number): string {
   const p = Math.min(100, Math.max(0, Math.round(percent)))
-  return `${WORDS[lang].chat} ${p}%`
+  return `${WORDS[lang].chat} ${p}%${WORDS[lang].chatEnd}`
 }
 
 // green at empty, yellow at half, red when full; mid-tone so it reads on a light and a dark theme
