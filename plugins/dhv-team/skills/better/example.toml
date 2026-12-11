@@ -1,0 +1,37 @@
+# The content file for example.py: one [[sheet]] per tab, in the order they appear.
+# Invented data. Copy this file beside a new build script and replace the words and numbers.
+#
+#   title     the tab's name
+#   table     the Excel table's name: letters, digits and _, unique in the workbook
+#   rows      how many data rows the build must find (the dry run refuses on a mismatch)
+#   widths    optional, one per column; left out, the helper guesses from the longest cell
+#   formats   optional, header -> Excel number format; the look never sets one
+#   summary   optional, rows of totals under the table: lines and frame, but outside its sort and filter
+
+[[sheet]]
+title = "מדידות"
+table = "Readings"
+rows = 4
+widths = [18, 10, 14, 16]
+formats = { "ממוצע שנתי" = "0.0", "תקן" = "0" }
+headers = ["תחנה", "מזהם", "ממוצע שנתי", "תקן"]
+data = [
+  ["מרכז העיר", "NO2", 43.6, 40],
+  ["אזור התעשייה", "PM10", 52.8, 50],
+  ["שכונת הפארק", "NO2", 18.7, 40],
+  ["כביש הגישה", "PM2.5", 21.4, 25],
+]
+
+[[sheet]]
+title = "סיכום"
+table = "Summary"
+rows = 2
+widths = [30, 12]
+headers = ["מזהם", "תחנות מעל התקן"]
+data = [
+  ["NO2", '=COUNTIFS(מדידות!B:B,"NO2",מדידות!C:C,">"&40)'],
+  ["PM10", '=COUNTIFS(מדידות!B:B,"PM10",מדידות!C:C,">"&50)'],
+]
+summary = [
+  ['סה"כ תחנות מעל התקן', "=B2+B3"],
+]

@@ -1,0 +1,8 @@
+{
+  "name": "dhv-team",
+  "description": "DHV starter kit for Claude: team rules in Hebrew by default, /start as a guided tour (your work, your tools, a work folder, the row above the prompt), /guide, /check before sending, /handoff with open items and decisions and an automatic stop when a chat gets long, short answers, clear chat titles, plus /kickoff, /market-scan, /qa, /dhv-letter, /humanizer, /bulletproof, /context-coach, and /ship-check and /new-tool for tool builders",
+  "version": "3.1.7",
+  "author": {
+    "name": "Dan Ofek"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "dhv-med",
+  "metadata": {
+    "description": "DHV's starter kit for Claude: team rules, a guided set-up, a guide, a check before sending, notes that keep long chats from using up the usage limit, and a row that shows how full a chat is"
+  },
+  "owner": {
+    "name": "DHV-med innovation team"
+  },
+  "plugins": [
+    {
+      "name": "dhv-team",
+      "source": "./plugins/dhv-team",
+      "description": "DHV starter kit for Claude: team rules in Hebrew by default, /start as a guided tour, /guide, /check before sending, /handoff with open items and decisions and an automatic stop when a chat gets long, short answers, clear chat titles, plus /kickoff, /market-scan, /qa, /humanizer, /bulletproof, /context-coach, and /ship-check and /new-tool for tool builders"
+    },
+    {
+      "name": "dhv-band",
+      "source": "./plugins/dhv-band",
+      "description": "A quiet row above the prompt: how long Claude still remembers the chat cheaply, how full the chat is, a keep-warm switch and a save-notes button"
+    }
+  ]
+}
