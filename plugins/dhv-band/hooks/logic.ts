@@ -13,13 +13,13 @@ export const MAX_ON_MS = 2 * 60 * MINUTE
 
 export const WORDS = {
   en: {
-    warm: 'active',
-    cold: 'off',
+    warm: 'Active',
+    cold: 'Off',
     min: 'min',
-    chat: 'chat',
+    chat: 'Chat',
     keepWarm: 'Keep active',
     keepWarmOn: 'Keeping active',
-    handoff: 'Save notes',
+    handoff: 'Handoff',
     qa: 'Check work',
     noQa: 'The /qa command is not set up on this computer.',
     bulletproof: 'Test the idea',
@@ -195,7 +195,7 @@ export function remainingMs(now: number, replyAt: number, ttlMin: number | null)
   return replyAt + ttl * MINUTE - now
 }
 
-/** The clock's words and tone: "active 42:10" while warm, "off 12 min" after. */
+/** The clock's words and tone: "Active 42:10" while warm, "Off 12 min" after. */
 export function clockText(
   lang: Lang,
   now: number,
@@ -230,7 +230,7 @@ export function chatPercent(tokens: number): number {
   return Math.min(100, Math.floor((tokens / FULL_CHAT_TOKENS) * 100))
 }
 
-/** "chat 31%". */
+/** "Chat 31%". */
 export function chatText(lang: Lang, percent: number): string {
   const p = Math.min(100, Math.max(0, Math.round(percent)))
   return `${WORDS[lang].chat} ${p}%`

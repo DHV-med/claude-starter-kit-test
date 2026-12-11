@@ -202,7 +202,7 @@ async function allText(ui: { findAll: (q: object) => Promise<ReadonlyArray<{ tex
 test('warm countdown text, English and Hebrew', () => {
   const at = T0
   const now = at + 17 * MINUTE + 50_000 // 42:10 left of 60
-  expect(clockText('en', now, at, 60)).toEqual({ text: 'active 42:10', tone: 'calm' })
+  expect(clockText('en', now, at, 60)).toEqual({ text: 'Active 42:10', tone: 'calm' })
   expect(clockText('he', now, at, 60).text).toBe('פעיל 42:10')
 })
 
@@ -213,7 +213,7 @@ test('warning tone in the last fifth only', () => {
 })
 
 test('cold text', () => {
-  expect(clockText('en', T0 + 72 * MINUTE, T0, 60)).toEqual({ text: 'off 12 min', tone: 'cold' })
+  expect(clockText('en', T0 + 72 * MINUTE, T0, 60)).toEqual({ text: 'Off 12 min', tone: 'cold' })
   expect(clockText('he', T0 + 72 * MINUTE, T0, 60).text).toBe("כבוי 12 דק'")
 })
 
@@ -224,14 +224,14 @@ test('5-minute vs 60-minute lifetime from the reply usage', () => {
   expect(lifetimeFromTranscript([replyLine(0, 900), replyLine(0, 0)].join('\n'))).toBe(5)
   expect(lifetimeFromTranscript('not json\n')).toBe(null)
   // unknown counts as 60
-  expect(clockText('en', T0 + 10 * MINUTE, T0, null).text).toBe('active 50:00')
-  expect(clockText('en', T0 + 1 * MINUTE, T0, 5).text).toBe('active 4:00')
+  expect(clockText('en', T0 + 10 * MINUTE, T0, null).text).toBe('Active 50:00')
+  expect(clockText('en', T0 + 1 * MINUTE, T0, 5).text).toBe('Active 4:00')
 })
 
 test('percentage', () => {
-  expect(chatText('en', 31.4)).toBe('chat 31%')
+  expect(chatText('en', 31.4)).toBe('Chat 31%')
   expect(chatText('he', 31.6)).toBe("צ'אט 32%")
-  expect(chatText('en', 140)).toBe('chat 100%')
+  expect(chatText('en', 140)).toBe('Chat 100%')
 })
 
 test('the chat fill counts against 300K and shades green to red', () => {
@@ -279,7 +279,7 @@ test('no Start once a /start stage is done', async ($, on) => {
   await boot($, on, { settings: '{"language":"en","tour":{"done":["about"]}}' })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Button', key: 'start' })).toBeUndefined()
-  expect((await ui.find({ type: 'Text', text: /^chat/ }))?.text).toBe('chat 31%')
+  expect((await ui.find({ type: 'Text', text: /^Chat/ }))?.text).toBe('Chat 31%')
   await ui.unmount()
 })
 
@@ -292,14 +292,14 @@ test('English band counts down, then turns cold, on every surface', async ($, on
   await clock.advance(17 * MINUTE + 50_000)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    expect((await ui.find({ type: 'Text', text: /^active/ }))?.text).toBe('active 42:10')
-    expect((await ui.find({ type: 'Text', text: /^chat/ }))?.text).toBe('chat 31%')
+    expect((await ui.find({ type: 'Text', text: /^Active/ }))?.text).toBe('Active 42:10')
+    expect((await ui.find({ type: 'Text', text: /^Chat/ }))?.text).toBe('Chat 31%')
     expect(await ui.find({ type: 'Button', key: 'handoff' })).toBeDefined()
     await ui.unmount()
   }
   await clock.advance(54 * MINUTE + 10_000) // 12 minutes past the hour
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /^off/ }))?.text).toBe('off 12 min')
+  expect((await ui.find({ type: 'Text', text: /^Off/ }))?.text).toBe('Off 12 min')
   expect(await ui.find({ type: 'Button', key: 'keep-warm' })).toBeUndefined()
   await ui.unmount()
 })
@@ -312,7 +312,7 @@ test('a five-minute reply gives a five-minute clock', async ($, on) => {
   await reply($)
   await clock.advance(61_000)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /^active/ }))?.text).toBe('active 3:59')
+  expect((await ui.find({ type: 'Text', text: /^Active/ }))?.text).toBe('Active 3:59')
   await ui.unmount()
 })
 
@@ -333,10 +333,10 @@ test('Hebrew by default when there is no settings file', async ($, on) => {
 test('nothing before the first reply but the chat fill', async ($, on) => {
   await boot($, on, { settings: '{"language":"en"}' })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /^(active|off) / })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /^(Active|Off) / })).toBeUndefined()
   expect(await ui.find({ type: 'Button', key: 'qa' })).toBeUndefined()
   expect(await ui.find({ type: 'Button', key: 'bulletproof' })).toBeUndefined()
-  expect((await ui.find({ type: 'Text', text: /^chat/ }))?.text).toBe('chat 31%')
+  expect((await ui.find({ type: 'Text', text: /^Chat/ }))?.text).toBe('Chat 31%')
   await ui.unmount()
 })
 
@@ -348,8 +348,8 @@ test('a settings file saved with a byte-order mark still draws the row', async (
   })
   await reply($)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /^chat/ }))?.text).toBe('chat 31%')
-  expect(await ui.find({ type: 'Text', text: /^active/ })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /^Chat/ }))?.text).toBe('Chat 31%')
+  expect(await ui.find({ type: 'Text', text: /^Active/ })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'start' })).toBeUndefined()
   await ui.unmount()
 })
@@ -379,7 +379,7 @@ test('/band hide hides the row and is remembered; /band show brings it back', as
   await ui.unmount()
   await run('show')
   ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /^active/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^Active/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -437,7 +437,7 @@ test('keep warm refreshes 45 seconds before the end and stops when the person ty
   await clock.advance(20_000) // under 45 s left: one refresh
   expect(forks.length).toBe(1)
   ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /^active/ }))?.text).toMatch(/^active 4:5\d$/)
+  expect((await ui.find({ type: 'Text', text: /^Active/ }))?.text).toMatch(/^Active 4:5\d$/)
   await ui.unmount()
 
   await $.prompt.submit({ text: 'next question', wait: false, origin: { kind: 'composer' } })
@@ -460,7 +460,7 @@ test('keep warm gives up after 3 failed refreshes in a row', async ($, on) => {
   await clock.advance(4 * MINUTE + 59_000) // through the whole lead window
   expect(forks.length).toBe(3)
   const after = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await after.find({ type: 'Text', text: /^off/ })).toBeDefined()
+  expect(await after.find({ type: 'Text', text: /^Off/ })).toBeDefined()
   expect(await after.find({ type: 'Button', key: 'keep-warm' })).toBeUndefined()
   await after.unmount()
 })
@@ -472,7 +472,7 @@ test('the band switches to English once /start saves English, without a new chat
   expect((await ui.find({ type: 'Text', text: /%/ }))?.text).toBe("צ'אט 31%")
   w.settings = '{"language":"en","tour":{"done":["about"]}}'
   await $.turn.complete({ turnId: 't1', answer: '', durationMs: 1, isAborted: false, reason: 'answer' })
-  expect((await ui.find({ type: 'Text', text: /%/ }))?.text).toBe('chat 31%')
+  expect((await ui.find({ type: 'Text', text: /%/ }))?.text).toBe('Chat 31%')
   await ui.unmount()
 })
 
@@ -529,7 +529,7 @@ test('the dollars follow the engine as the chat goes on', async ($, on) => {
   })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /^~\$/ }))?.text).toBe('~$1.50')
-  expect((await ui.find({ type: 'Text', text: /^chat/ }))?.text).toBe('chat 45%')
+  expect((await ui.find({ type: 'Text', text: /^Chat/ }))?.text).toBe('Chat 45%')
   await ui.unmount()
 })
 
@@ -544,7 +544,7 @@ test('the monthly budget shows when the gateway reports it, in Hebrew too', asyn
 test('a Team seat never sees dollars, though the engine counts them', async ($, on) => {
   await boot($, on, { settings: '{"language":"en","seat":"team"}' })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await allText(ui)).includes('chat 31%')).toBe(true)
+  expect((await allText(ui)).includes('Chat 31%')).toBe(true)
   expect((await allText(ui)).includes('$')).toBe(false)
   await ui.unmount()
 })
@@ -555,7 +555,7 @@ test('a subscription never sees dollars, whatever the settings say', async ($, o
     windows: [{ kind: 'five_hour', percentUsed: 12 }],
   })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await allText(ui)).includes('chat 31%')).toBe(true)
+  expect((await allText(ui)).includes('Chat 31%')).toBe(true)
   expect((await allText(ui)).includes('$')).toBe(false)
   await ui.unmount()
 })
