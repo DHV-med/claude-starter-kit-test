@@ -44,7 +44,7 @@ export const WORDS = {
     keepWarm: 'השאר פעיל',
     keepWarmOn: 'משאיר פעיל',
     handoff: 'סיכום',
-    qa: 'בדיקת איכות',
+    qa: 'בדיקת תוצר',
     noQa: 'הפקודה /qa לא מותקנת במחשב הזה.',
     bulletproof: 'בדיקת רעיון',
     noBulletproof: 'הפקודה /bulletproof לא מותקנת במחשב הזה.',
@@ -191,6 +191,18 @@ export function budgetText(lang: Lang, percent: number): string {
  */
 export function commandName(names: ReadonlyArray<string>, want: string): string | null {
   return names.find(n => n === want) ?? names.find(n => n.endsWith(':' + want)) ?? null
+}
+
+/**
+ * What a check button leaves in the prompt box: the command, then whatever the
+ * person had typed, so they can say what to check before pressing Enter
+ * (Dan, 13.12). A draft that already starts with the command stays as it is.
+ */
+export function filledDraft(command: string, draft: string): string {
+  const head = `/${command}`
+  const rest = draft.trimStart()
+  if (rest === head || rest.startsWith(head + ' ') || rest.startsWith(head + '\n')) return draft
+  return rest === '' ? head + ' ' : `${head} ${rest}`
 }
 
 /** Milliseconds of warmth left (negative once cold). */
@@ -469,6 +481,16 @@ const NOTES_BANNERS = [
   '\u{1F6D1} **הסיכום נשמר ב-HANDOFF.md',
   '\u{1F6D1} **Handoff done (',
 ] as const
+
+/**
+ * The skill that just ran is a handoff: the kit's (`dhv-team:handoff`) or a
+ * person's own `handoff`. Counted however it started (typed, the button, plain
+ * words), because Claude does not always end the reply with the closing line:
+ * on 13.12 "The handoff is saved in HANDOFF.md." asked nothing.
+ */
+export function isHandoffSkill(skill: string): boolean {
+  return /(^|:)handoff$/.test(skill)
+}
 
 /** The turn's answer closes a handoff whose notes went to a file. */
 export function isHandoffAnswer(answer: string): boolean {

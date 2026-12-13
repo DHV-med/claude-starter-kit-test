@@ -20,6 +20,8 @@ import {
   costText,
   hasOwnColdGate,
   isHandoffAnswer,
+  isHandoffSkill,
+  filledDraft,
   isNotesNewlySaved,
   isPaidSeat,
   langFromSettings,
@@ -78,6 +80,8 @@ type World = {
   profile?: string
   /** the rate-limit windows the engine reports (kind, percent used). */
   windows?: ReadonlyArray<{ kind: string; percentUsed: number }>
+  /** the commands the engine lists (none by default). */
+  commands?: string[]
   /**
    * Other files by path, with their modified time: given, they are the whole
    * file system beside dhv-kit.json and the transcript; absent, every other
@@ -108,7 +112,7 @@ async function boot($: Engine, on: On, w: World) {
   })
   const forks: string[] = []
   on('command.register', () => ({ value: { command: 'band' } }))
-  on('command.list', () => ({ value: [] }))
+  on('command.list', () => ({ value: (w.commands ?? []).map(name => ({ name })) as never }))
   on('session.usage', () => ({
     value: {
       startedAt: T0,
@@ -324,10 +328,63 @@ test('Hebrew by default when there is no settings file', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /^פעיל/ }))?.text).toBe('פעיל 59:59')
   expect((await ui.find({ type: 'Text', text: /%/ }))?.text).toBe("צ'אט 31%")
   expect((await ui.find({ type: 'Button', key: 'handoff' }))?.text).toBe('סיכום')
-  expect((await ui.find({ type: 'Button', key: 'qa' }))?.text).toBe('בדיקת איכות')
+  expect((await ui.find({ type: 'Button', key: 'qa' }))?.text).toBe('בדיקת תוצר')
   expect((await ui.find({ type: 'Button', key: 'bulletproof' }))?.text).toBe('בדיקת רעיון')
   expect((await ui.find({ type: 'Button', key: 'keep-warm' }))?.text).toBe('השאר פעיל')
   await ui.unmount()
+})
+
+test('a check button leaves its command in front of the draft', () => {
+  expect(filledDraft('qa', '')).toBe('/qa ')
+  expect(filledDraft('qa', '  the summary table')).toBe('/qa the summary table')
+  expect(filledDraft('dhv-team:bulletproof', 'the new plan')).toBe('/dhv-team:bulletproof the new plan')
+  expect(filledDraft('qa', '/qa the table')).toBe('/qa the table')
+  expect(filledDraft('qa', '/qa')).toBe('/qa')
+})
+
+/** Press one row button with a draft in the box; what the box was given and what ran. */
+async function pressCheck($: Engine, on: On, key: string, draft: string, fill: { isFilled: boolean; reason?: string }) {
+  const seen = { filled: [] as string[], ran: [] as string[] }
+  on('prompt.read', () => ({ value: { text: draft, cursor: draft.length } }) as never)
+  on('prompt.fill', (_, e) => {
+    seen.filled.push(e.text)
+    return fill as never
+  })
+  on('command.run', (_, e) => {
+    seen.ran.push(e.command)
+    return { text: '' } as never
+  })
+  const { clock } = await boot($, on, { transcript: replyLine(1200, 0), commands: ['qa', 'bulletproof', 'handoff'] })
+  await reply($)
+  await clock.advance(1000)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key })
+  await clock.advance(10)
+  await ui.unmount()
+  return seen
+}
+
+test('בדיקת תוצר fills the box with /qa and the draft, and sends nothing', async ($, on) => {
+  const seen = await pressCheck($, on, 'qa', 'the summary table', { isFilled: true })
+  expect(seen.filled).toEqual(['/qa the summary table'])
+  expect(seen.ran).toEqual([])
+})
+
+test('בדיקת רעיון fills an empty box with /bulletproof', async ($, on) => {
+  const seen = await pressCheck($, on, 'bulletproof', '', { isFilled: true })
+  expect(seen.filled).toEqual(['/bulletproof '])
+  expect(seen.ran).toEqual([])
+})
+
+test('where no box takes it, the check runs as before', async ($, on) => {
+  const seen = await pressCheck($, on, 'qa', '', { isFilled: false, reason: 'no_composer' })
+  expect(seen.ran).toEqual(['qa'])
+})
+
+test('Handoff still runs at once', async ($, on) => {
+  const seen = await pressCheck($, on, 'handoff', 'half a sentence', { isFilled: true })
+  expect(seen.filled).toEqual([])
+  expect(seen.ran).toEqual(['handoff'])
 })
 
 test('nothing before the first reply but the chat fill', async ($, on) => {
@@ -759,6 +816,7 @@ const REPO = { '/home/someone/work/proj/.git': { text: '' } }
 function newChatWorld(on: On, w: Partial<World> = {}) {
   const seen = { ran: [] as string[], toasts: [] as string[], refuseClear: false }
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('skill.prompt', (_, e) => ({ text: e.text }))
   on('command.run', (_, e) => {
     if (seen.refuseClear) throw new Error('refused')
     seen.ran.push(e.command)
@@ -804,6 +862,62 @@ test('only a reply that closes a handoff counts, in either language', () => {
 test('the tour or /kickoff creating HANDOFF.md asks nothing: only a handoff does', async ($, on) => {
   const { seen, world } = newChatWorld(on, { answer: NEW_CHAT_WORDS.he.yes })
   const { clock } = await boot($, on, world)
+  await turn(
+    $,
+    clock,
+    () => {
+      world.files = { ...REPO, [NOTES]: { text: '# Handoff', mtimeMs: T0 + 1000 } }
+    },
+    'יצרתי את קובצי הסיכום בתיקיית העבודה. נמשיך לשלב הבא?',
+  )
+  expect(world.asked?.length).toBe(0)
+  expect(seen.ran).toEqual([])
+})
+
+test('a handoff skill counts by its name, the kit\'s or a person\'s own', () => {
+  expect(isHandoffSkill('dhv-team:handoff')).toBe(true)
+  expect(isHandoffSkill('handoff')).toBe(true)
+  expect(isHandoffSkill('dhv-team:start')).toBe(false)
+  expect(isHandoffSkill('dhv-team:handoff-check')).toBe(false)
+})
+
+test('a handoff whose reply skips the closing line still asks (13.12)', async ($, on) => {
+  const { seen, world } = newChatWorld(on, { answer: NEW_CHAT_WORDS.he.yes })
+  const { clock } = await boot($, on, world)
+  await $.skill.prompt({ skill: 'dhv-team:handoff', text: 'write the notes' })
+  await turn(
+    $,
+    clock,
+    () => {
+      world.files = { ...REPO, [NOTES]: { text: '# Handoff', mtimeMs: T0 + 1000 } }
+    },
+    'The handoff is saved in HANDOFF.md.',
+  )
+  expect(world.asked).toEqual([NEW_CHAT_WORDS.he.question])
+  expect(seen.ran).toEqual(['clear'])
+})
+
+test('a handoff skill that saved nothing asks nothing, and does not carry over to the next turn', async ($, on) => {
+  const { seen, world } = newChatWorld(on, { answer: NEW_CHAT_WORDS.he.yes })
+  const { clock } = await boot($, on, world)
+  await $.skill.prompt({ skill: 'handoff', text: 'write the notes' })
+  await turn($, clock, undefined, 'Nothing to save yet.')
+  await turn(
+    $,
+    clock,
+    () => {
+      world.files = { ...REPO, [NOTES]: { text: '# Handoff', mtimeMs: T0 + 5 * MINUTE } }
+    },
+    'יצרתי את קובצי הסיכום בתיקיית העבודה.',
+  )
+  expect(world.asked?.length).toBe(0)
+  expect(seen.ran).toEqual([])
+})
+
+test('the tour\'s skill creating HANDOFF.md asks nothing', async ($, on) => {
+  const { seen, world } = newChatWorld(on, { answer: NEW_CHAT_WORDS.he.yes })
+  const { clock } = await boot($, on, world)
+  await $.skill.prompt({ skill: 'dhv-team:start', text: 'tour' })
   await turn(
     $,
     clock,

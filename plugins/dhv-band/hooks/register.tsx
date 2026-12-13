@@ -6,7 +6,7 @@
 // 6. a Start button (runs /start) until the person finished a first /start stage,
 // 7. before a message to a long chat gone cold: a question with a "send anyway"
 // button (the dhv-team hook's text hold stays beneath it, for when no one answers),
-// 8. once a turn has saved notes: one question, and a yes opens the fresh chat (/clear).
+// 8. once a handoff turn has saved notes: one question, and a yes opens the fresh chat (/clear).
 // Every reader fails soft: an error leaves the row empty, never the chat broken.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionRateLimit, Timer } from 'claude-code'
@@ -32,6 +32,8 @@ import {
   costText,
   hasOwnColdGate,
   isHandoffAnswer,
+  isHandoffSkill,
+  filledDraft,
   isNotesNewlySaved,
   isPaidSeat,
   isRefreshDue,
@@ -94,6 +96,8 @@ const mod = {
   turnStartedAt: 0,
   notesAskedFor: 0,
   isAsking: false,
+  // a handoff skill ran since the last main turn ended (its reply may lack the closing line)
+  isHandoffRun: false,
   offerTimer: undefined as Timer | undefined,
 }
 
@@ -222,6 +226,27 @@ async function runCommand($: $, want: string, missing: string): Promise<void> {
     return
   }
   void $.command.run({ command: name }).catch(() => $.ui.toast(missing))
+}
+
+/**
+ * Put a kit command in the prompt box, in front of the draft, without sending
+ * it. Where no box takes it (a surface with its own box, a dialog open) the
+ * command runs as before; an unanswered fill may have landed, so nothing more.
+ */
+async function fillCommand($: $, want: string, missing: string): Promise<void> {
+  const name = commandName(
+    (await $.command.list()).map(c => c.name),
+    want,
+  )
+  if (name === null) {
+    $.ui.toast(missing)
+    return
+  }
+  const box = await $.prompt.read()
+  const r = await $.prompt.fill({ text: filledDraft(name, box.text), mode: 'replace' })
+  if (!r.isFilled && r.reason !== 'unanswered') {
+    void $.command.run({ command: name }).catch(() => $.ui.toast(missing))
+  }
 }
 
 /** The last COLD_TAIL_BYTES of a file, the same window the dhv-team hook reads. */
@@ -403,6 +428,7 @@ export const register: Register = on => {
         mod.isRefreshedSinceReply = false
         mod.offerTimer?.cancel()
         mod.turnStartedAt = 0
+        mod.isHandoffRun = false
       } catch {
         // nothing to undo
       }
@@ -435,6 +461,14 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // a handoff skill, typed, from the button or run by Claude on plain words; the
+  // flag is cleared only when the main turn ends (a typed /handoff may expand before turn.start)
+  on('skill.prompt', async ($, e, next) => {
+    if (isHandoffSkill(e.skill)) mod.isHandoffRun = true
+
+    return next(e)
+  })
+
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
       mod.isWorking = false
@@ -445,7 +479,9 @@ export const register: Register = on => {
       if ((await read($, ttl)) === null) mod.ttlTries = 0
       // a handoff just closed this turn? asked after the turn is over, not inside its hook
       mod.offerTimer?.cancel()
-      if (typeof e.answer === 'string' && isHandoffAnswer(e.answer)) {
+      const isHandoff = mod.isHandoffRun || (typeof e.answer === 'string' && isHandoffAnswer(e.answer))
+      mod.isHandoffRun = false
+      if (isHandoff) {
         mod.offerTimer = $.clock.after(NEW_CHAT_DELAY_MS, () => {
           void offerNewChat($).catch(() => undefined)
         })
@@ -590,14 +626,15 @@ export const register: Register = on => {
           </Button>
         )}
         {last !== null && (
-          // the two checks a colleague would otherwise have to remember to type
+          // the two checks a colleague would otherwise have to remember to type; each fills
+          // the box (the person may add what to check) instead of sending
           <Button
             key="qa"
             label={words.qa}
             dimColor
             onPress={async () => {
               await switchWarmOff($)
-              await runCommand($, 'qa', words.noQa)
+              await fillCommand($, 'qa', words.noQa)
             }}
           />
         )}
@@ -608,7 +645,7 @@ export const register: Register = on => {
             dimColor
             onPress={async () => {
               await switchWarmOff($)
-              await runCommand($, 'bulletproof', words.noBulletproof)
+              await fillCommand($, 'bulletproof', words.noBulletproof)
             }}
           />
         )}

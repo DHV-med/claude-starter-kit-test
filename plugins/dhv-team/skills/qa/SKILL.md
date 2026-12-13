@@ -1,6 +1,6 @@
 ---
 name: qa
-description: Manual QA pass on the current work before it is shared or sent - proof by running checks, review against what was asked, then Hebrew / right-to-left, Excel and Word, and count checks. Use on /qa, "check your work", "review this carefully", "בדיקת איכות", "תבדוק את העבודה", "סקור לפני שליחה". Run it only when the person asks for it; otherwise suggest it in one sentence.
+description: Manual QA pass on the current work before it is shared or sent - proof by running checks, review against what was asked, then Hebrew / right-to-left, Excel and Word, and count checks. Use on /qa, "check your work", "review this carefully", "בדיקת תוצר", "בדיקת איכות", "תבדוק את העבודה", "סקור לפני שליחה". Run it only when the person asks for it; otherwise suggest it in one sentence.
 ---
 
 # Scrutiny pass
