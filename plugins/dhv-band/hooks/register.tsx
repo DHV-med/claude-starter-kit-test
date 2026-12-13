@@ -6,7 +6,9 @@
 // 6. a Start button (runs /start) until the person finished a first /start stage,
 // 7. before a message to a long chat gone cold: a question with a "send anyway"
 // button (the dhv-team hook's text hold stays beneath it, for when no one answers),
-// 8. once a handoff turn has saved notes: one question, and a yes opens the fresh chat (/clear).
+// 8. once a handoff turn has saved notes: the save-notes button turns into a new-chat
+// button (/clear) until the next message,
+// 9. a short trace of the handoff steps in ~/.claude/state/dhv-band-trace.log (names and yes/no only).
 // Every reader fails soft: an error leaves the row empty, never the chat broken.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionRateLimit, Timer } from 'claude-code'
@@ -18,9 +20,15 @@ import {
   MINUTE,
   NEW_CHAT_DELAY_MS,
   NEW_CHAT_WORDS,
+  ROW_VERSION,
   WARM_OFF,
   WORDS,
   budgetText,
+  cappedLog,
+  folderOf,
+  isNotesFile,
+  sameFolder,
+  traceLine,
   chatColor,
   chatPercent,
   chatText,
@@ -64,6 +72,7 @@ const isPaid = atom({ plugin: 'dhv-band', key: 'isPaid' } as const, false)
 const warm = atom({ plugin: 'dhv-band', key: 'warm' } as const, WARM_OFF as Warm, {
   shape: 'warm-1',
 })
+const newChat = atom({ plugin: 'dhv-band', key: 'newChat' } as const, false)
 
 // Who counts as the person sending a message (keep-warm stops then).
 const PERSON = new Set(['composer', 'bridge', 'sdk', 'slack-ping'])
@@ -91,14 +100,15 @@ const mod = {
   seat: null as string | null,
   baseUrl: undefined as string | undefined,
   windows: [] as string[],
-  // the new-chat question after notes are saved: when the main turn began, which
-  // save was already asked about, and whether the question is open right now
+  // the new-chat button after notes are saved: when the main turn began, and
+  // whether this turn wrote HANDOFF.md in the chat's own folder
   turnStartedAt: 0,
-  notesAskedFor: 0,
-  isAsking: false,
-  // a handoff skill ran since the last main turn ended (its reply may lack the closing line)
+  isNotesWrittenHere: false,
+  // a handoff ran since the last main turn ended: typed, the button or the skill (its reply may lack the closing line)
   isHandoffRun: false,
   offerTimer: undefined as Timer | undefined,
+  // trace lines are written one after another, never two at once
+  traceChain: Promise.resolve() as Promise<void>,
 }
 
 async function loadLanguage($: $): Promise<void> {
@@ -214,8 +224,8 @@ async function tick($: $): Promise<void> {
   await keepWarm($, now, left)
 }
 
-/** Run a kit command by name, or toast that it is missing. */
-async function runCommand($: $, want: string, missing: string): Promise<void> {
+/** Run a kit command by name, or toast that it is missing; false when it is missing. */
+async function runCommand($: $, want: string, missing: string): Promise<boolean> {
   const commands = await $.command.list()
   const name = commandName(
     commands.map(c => c.name),
@@ -223,9 +233,39 @@ async function runCommand($: $, want: string, missing: string): Promise<void> {
   )
   if (name === null) {
     $.ui.toast(missing)
-    return
+    return false
   }
   void $.command.run({ command: name }).catch(() => $.ui.toast(missing))
+  return true
+}
+
+/**
+ * One line in the trace file, after the lines before it. Names and yes/no only;
+ * a failed write is dropped, never shown (the row must not break over a log).
+ */
+async function trace($: $, step: string, facts: Record<string, boolean | number | string> = {}): Promise<void> {
+  mod.traceChain = mod.traceChain.then(() => writeTrace($, step, facts))
+  await mod.traceChain
+}
+
+async function writeTrace($: $, step: string, facts: Record<string, boolean | number | string>): Promise<void> {
+  try {
+    const home = await homeDir($)
+    if (home === undefined) return
+    const path = `${home}/.claude/state/dhv-band-trace.log`
+    const old = (await $.fs.exists(path)) ? await $.fs.read(path) : ''
+    await $.fs.write(path, cappedLog(old, traceLine(await $.clock.now(), step, facts)))
+  } catch {
+    // no trace this time
+  }
+}
+
+/** A Write or Edit of HANDOFF.md in the chat's own folder: the notes a fresh chat here is handed. */
+async function noteWrite($: $, path: string, isFailed: boolean): Promise<void> {
+  if (isFailed || !isNotesFile(path)) return
+  const isHere = sameFolder(folderOf(path), await $.session.cwd())
+  if (isHere) mod.isNotesWrittenHere = true
+  await trace($, 'notes-write', { here: isHere })
 }
 
 /**
@@ -298,33 +338,53 @@ async function notesSavedAt($: $, cwd: string): Promise<number | null> {
 }
 
 /**
- * The turn that just ended closed a handoff (its answer says so) and saved the
- * notes: ask once whether to open the fresh chat, and on a yes run /clear, so
- * nobody has to remember to type it. Runs off a timer, never inside the turn's
- * own hook (a command cannot be run from there).
- * Notes saved outside this chat's folder (a chat with no work folder) get no
- * question: a fresh chat here would not be handed them.
+ * The turn that just ended was a handoff and saved the notes: the Handoff
+ * button becomes a new-chat button until the next message, so nobody has to
+ * remember /clear. Notes count as saved when this turn wrote HANDOFF.md in the
+ * chat's folder, or the nearest HANDOFF.md changed during the turn. Notes saved
+ * outside this chat's folder (a chat with no work folder) get no button: a fresh
+ * chat here would not be handed them. Runs off a timer, after the turn's hook.
  */
 async function offerNewChat($: $): Promise<void> {
-  if (mod.isWorking || mod.isAsking) return // the person already went on
-  const language = await read($, lang)
-  if (language === null) return
-  const savedAt = await notesSavedAt($, await $.session.cwd())
-  if (savedAt === null || !isNotesNewlySaved(savedAt, mod.turnStartedAt, mod.notesAskedFor)) return
-  mod.notesAskedFor = savedAt
-  mod.isAsking = true
-  const w = NEW_CHAT_WORDS[language]
-  let answer: string
-  try {
-    answer = await $.ui.ask(w.question, { options: [w.yes, w.no], header: w.header })
-  } catch {
-    return // closed, or nobody to ask: the chat stays as it is
-  } finally {
-    mod.isAsking = false
+  if (mod.isWorking) {
+    await trace($, 'offer', { skipped: 'working' })
+    return // the person already went on
   }
-  if (answer !== w.yes) return
-  // the built-in command, as if the person typed it; refused: say what to type
-  await $.command.run({ command: 'clear' }).catch(() => $.ui.toast(w.typeClear))
+  let isSaved = mod.isNotesWrittenHere
+  if (!isSaved) {
+    const savedAt = await notesSavedAt($, await $.session.cwd()).catch(() => null)
+    isSaved = isNotesNewlySaved(savedAt, mod.turnStartedAt, 0)
+  }
+  await trace($, 'offer', { notesSaved: isSaved, byWrite: mod.isNotesWrittenHere })
+  if (isSaved) await update($, newChat, () => true)
+}
+
+/**
+ * The new-chat button: /clear, as if the person typed it. Refused: /clear goes
+ * into an empty prompt box for one Enter; a draft there is never replaced, a
+ * line says what to type instead.
+ */
+async function openNewChat($: $): Promise<void> {
+  await update($, newChat, () => false)
+  const w = NEW_CHAT_WORDS[(await read($, lang)) ?? 'he']
+  try {
+    await $.command.run({ command: 'clear' })
+    await trace($, 'new-chat', { way: 'clear' })
+    return
+  } catch {
+    // refused: the box, below
+  }
+  try {
+    const box = await $.prompt.read()
+    if (box.text.trim() === '' && (await $.prompt.fill({ text: '/clear', mode: 'replace' })).isFilled) {
+      await trace($, 'new-chat', { way: 'box' })
+      return
+    }
+  } catch {
+    // no box here: the line, below
+  }
+  $.ui.toast(w.typeClear)
+  await trace($, 'new-chat', { way: 'told' })
 }
 
 type ColdVerdict = {
@@ -409,6 +469,8 @@ export const register: Register = on => {
     mod.stopTicker = $.clock.every(1000, () => {
       void tick($).catch(() => undefined)
     })
+    // which row is loaded: the first thing to read when a second-PC run shows nothing
+    await trace($, 'start', { version: ROW_VERSION, surface: e.surface })
 
     return next(e)
   })
@@ -429,6 +491,8 @@ export const register: Register = on => {
         mod.offerTimer?.cancel()
         mod.turnStartedAt = 0
         mod.isHandoffRun = false
+        mod.isNotesWrittenHere = false
+        await update($, newChat, () => false)
       } catch {
         // nothing to undo
       }
@@ -456,17 +520,46 @@ export const register: Register = on => {
       mod.isWorking = true
       mod.offerTimer?.cancel()
       mod.turnStartedAt = await $.clock.now().catch(() => 0)
+      mod.isNotesWrittenHere = false
+      // the new-chat button lasts until the next message
+      await update($, newChat, () => false).catch(() => undefined)
     }
 
     return next(e)
   })
 
-  // a handoff skill, typed, from the button or run by Claude on plain words; the
-  // flag is cleared only when the main turn ends (a typed /handoff may expand before turn.start)
+  // a handoff skill expanded (the engine's own account of it, kept beside the Skill tool
+  // call below); the flag is cleared only when the main turn ends (a skill may expand before turn.start)
   on('skill.prompt', async ($, e, next) => {
-    if (isHandoffSkill(e.skill)) mod.isHandoffRun = true
+    if (isHandoffSkill(e.skill)) {
+      mod.isHandoffRun = true
+      await trace($, 'handoff', { by: 'skill' })
+    }
 
     return next(e)
+  })
+
+  // Claude running the handoff skill on plain words: on engine 2.1.345 its Skill tool call
+  // raised no skill.prompt either (probe, 13.12), so the call itself counts
+  on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
+    if (isHandoffSkill(e.skill)) {
+      mod.isHandoffRun = true
+      await trace($, 'handoff', { by: 'skill-tool' })
+    }
+
+    return next(e)
+  })
+
+  // Claude writing the notes: HANDOFF.md in the chat's folder is what a fresh chat here picks up
+  on('tool.call', { tool: 'Write' }, async ($, e, next) => {
+    const r = await next(e)
+    await noteWrite($, e.file_path, r.deny !== undefined || r.isError === true).catch(() => undefined)
+    return r
+  })
+  on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
+    const r = await next(e)
+    await noteWrite($, e.file_path, r.deny !== undefined || r.isError === true).catch(() => undefined)
+    return r
   })
 
   on('turn.complete', async ($, e, next) => {
@@ -477,9 +570,17 @@ export const register: Register = on => {
       // The lifetime is learned from the first step on; if the log had no usage
       // line yet, the next turn gets three fresh tries (before 0.4.0 it began here).
       if ((await read($, ttl)) === null) mod.ttlTries = 0
-      // a handoff just closed this turn? asked after the turn is over, not inside its hook
+      // a handoff just closed this turn? looked at after the turn is over, not inside its hook
       mod.offerTimer?.cancel()
-      const isHandoff = mod.isHandoffRun || (typeof e.answer === 'string' && isHandoffAnswer(e.answer))
+      const isClosingLine = typeof e.answer === 'string' && isHandoffAnswer(e.answer)
+      const isHandoff = mod.isHandoffRun || isClosingLine
+      if (isHandoff) {
+        await trace($, 'turn-end', {
+          handoffRun: mod.isHandoffRun,
+          closingLine: isClosingLine,
+          notesWrittenHere: mod.isNotesWrittenHere,
+        })
+      }
       mod.isHandoffRun = false
       if (isHandoff) {
         mod.offerTimer = $.clock.after(NEW_CHAT_DELAY_MS, () => {
@@ -520,6 +621,11 @@ export const register: Register = on => {
 
   // The person's message: keep-warm stops, and a long chat gone cold asks first.
   on('prompt.submit', async ($, e, next) => {
+    // a typed /handoff (the kit's or a person's own) raises no skill event, only this command
+    if (e.command !== undefined && isHandoffSkill(e.command.name)) {
+      mod.isHandoffRun = true
+      await trace($, 'handoff', { by: 'command', name: e.command.name })
+    }
     if (!PERSON.has(e.origin.kind)) return next(e)
     const isTyped = e.command === undefined && e.isMeta !== true && !e.text.trimStart().startsWith('/')
     // judged before keep-warm switches off; a command (/handoff, /clear) always goes
@@ -565,6 +671,7 @@ export const register: Register = on => {
     const spent = await read($, usd)
     const dollars = paid && spent !== null ? costText(spent) : null
     const used = await read($, budget)
+    const isNewChat = await read($, newChat)
     const { Box, Button, Text } = $.ui.resolve(e)
 
     return (
@@ -649,15 +756,31 @@ export const register: Register = on => {
             }}
           />
         )}
-        <Button
-          key="handoff"
-          label={words.handoff}
-          dimColor
-          onPress={async () => {
-            await switchWarmOff($)
-            await runCommand($, 'handoff', words.noHandoff)
-          }}
-        />
+        {isNewChat ? (
+          // the notes are saved: the same place now opens the fresh chat that starts from them
+          <Button
+            key="new-chat"
+            label={NEW_CHAT_WORDS[language].button}
+            variant="primary"
+            onPress={async () => {
+              await openNewChat($)
+            }}
+          />
+        ) : (
+          <Button
+            key="handoff"
+            label={words.handoff}
+            dimColor
+            onPress={async () => {
+              await switchWarmOff($)
+              // counted here too: a command the row runs may raise no prompt event
+              mod.isHandoffRun = true
+              const isRun = await runCommand($, 'handoff', words.noHandoff)
+              if (!isRun) mod.isHandoffRun = false
+              await trace($, 'handoff', { by: 'button', ran: isRun })
+            }}
+          />
+        )}
       </Box>
     )
   })

@@ -450,22 +450,18 @@ export function coldQuestion(lang: Lang, idleMin: number, isNotesCurrent: boolea
 }
 
 /**
- * Once notes are saved the row asks one question, and a yes opens the fresh chat:
- * "then type /clear" was a step people had to remember (10.12: less to remember).
+ * Once a handoff has saved the notes, the Handoff button turns into a new-chat
+ * button until the next message: "then type /clear" was a step people had to
+ * remember (10.12). Until 0.7.5 this was a question card, never seen drawn in the
+ * app after a handoff (13.12); a button in the row is always drawn.
  */
 export const NEW_CHAT_WORDS = {
   en: {
-    header: 'Notes saved',
-    question: 'The notes are saved, and a new chat starts from them. Open a new chat now?',
-    yes: 'New chat',
-    no: 'Stay here',
+    button: 'New chat',
     typeClear: 'To open the new chat, type /clear.',
   },
   he: {
-    header: 'הסיכום נשמר',
-    question: "הסיכום נשמר, וצ'אט חדש ימשיך ממנו. לפתוח צ'אט חדש עכשיו?",
-    yes: "צ'אט חדש",
-    no: 'להישאר כאן',
+    button: "צ'אט חדש",
     typeClear: "כדי לפתוח צ'אט חדש הקלידו /clear.",
   },
 } as const
@@ -483,10 +479,11 @@ const NOTES_BANNERS = [
 ] as const
 
 /**
- * The skill that just ran is a handoff: the kit's (`dhv-team:handoff`) or a
- * person's own `handoff`. Counted however it started (typed, the button, plain
- * words), because Claude does not always end the reply with the closing line:
- * on 13.12 "The handoff is saved in HANDOFF.md." asked nothing.
+ * The skill or typed command is a handoff: the kit's (`dhv-team:handoff`) or a
+ * person's own `handoff`. Counted however it started, because Claude does not
+ * always end the reply with the closing line: on 13.12 "The handoff is saved in
+ * HANDOFF.md." asked nothing. A typed /handoff raises no skill event, only the
+ * prompt's command (seen 13.12 on engine 2.1.345), so both are checked.
  */
 export function isHandoffSkill(skill: string): boolean {
   return /(^|:)handoff$/.test(skill)
@@ -497,8 +494,46 @@ export function isHandoffAnswer(answer: string): boolean {
   return NOTES_BANNERS.some(b => answer.includes(b))
 }
 
-/** How long after a turn ends the row looks for fresh notes: the turn itself must not wait on the question. */
+/** How long after a turn ends the row looks for fresh notes: the turn itself must not wait on it. */
 export const NEW_CHAT_DELAY_MS = 500
+
+/** The file is a notes file: HANDOFF.md, in any case (Windows does not tell them apart). */
+export function isNotesFile(path: string): boolean {
+  return /(^|[\\/])handoff\.md$/i.test(path)
+}
+
+/** The folder holding `path`, written the way `sameFolder` compares. */
+export function folderOf(path: string): string {
+  return parentDir(path) ?? path
+}
+
+/** Two folders are the same one: slashes either way, case ignored, no trailing slash. */
+export function sameFolder(a: string, b: string): boolean {
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  return norm(a) === norm(b)
+}
+
+/** This row's version, written into the trace: bump it with .claude-plugin/plugin.json. */
+export const ROW_VERSION = '0.7.5'
+
+/** Lines kept in the trace file: the newest, so one failed run is always there to read. */
+export const TRACE_MAX_LINES = 200
+
+/**
+ * One trace line: the time, the step and plain facts (true/false, numbers, names),
+ * never what the person or Claude wrote.
+ */
+export function traceLine(at: number, step: string, facts: Record<string, boolean | number | string> = {}): string {
+  const parts = Object.entries(facts).map(([k, v]) => `${k}=${String(v)}`)
+  return [new Date(at).toISOString(), step, ...parts].join(' ')
+}
+
+/** The trace file's text with `line` added, cut to the newest `max` lines. */
+export function cappedLog(old: string, line: string, max: number = TRACE_MAX_LINES): string {
+  const lines = old.split(/\r?\n/).filter(l => l !== '')
+  lines.push(line)
+  return lines.slice(-max).join('\n') + '\n'
+}
 
 /**
  * Notes were saved by the turn that just ended: the file changed after the turn

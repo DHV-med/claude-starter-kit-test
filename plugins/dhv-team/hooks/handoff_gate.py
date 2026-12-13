@@ -697,15 +697,20 @@ CLOSING = (
     "Closing message next. Each line must pass: does the person already know it? If not, do they need it "
     "to act? They already know: what they asked for or answered, the changes they requested, anything in a "
     "file or draft they will open, how it was built, what you wrote to HANDOFF, OPEN or DECISIONS, and what "
-    "the next-step box says. Cut all of that. Usually 1-5 lines. Over 12 lines -> end with a bolded "
-    "bottom line (1-3 bullets) in their language.")
+    "the next-step box says. Cut all of that, except after a handoff: then the reply's last line is the "
+    "handoff skill's own closing line, exactly as the skill gives it (the kit's: %s). Usually 1-5 lines. "
+    "Over 12 lines -> end with a bolded bottom line (1-3 bullets) in their language.")
 
 
 def closing(ev):
     """After the desktop app's wrap-up tool, right before Claude writes its closing message: the reply
-    rule sits far back in a long chat, so it is put in front of Claude at the moment it matters."""
-    if settings()["short_replies"]:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": CLOSING}}))
+    rule sits far back in a long chat, so it is put in front of Claude at the moment it matters.
+    It keeps a handoff's closing line: until 3.1.8 "cut what you wrote to HANDOFF" dropped it, so the
+    row never saw the handoff end (13.12, desktop app only)."""
+    conf = settings()
+    if conf["short_replies"]:
+        text = CLOSING % BANNER_LINE[conf["language"]]
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}))
 
 
 def git(repo, *args):
