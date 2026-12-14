@@ -784,7 +784,8 @@ export const register: Register = on => {
         <Box flexGrow={1} flexDirection={flow} justifyContent="space-between" alignItems="center" borderStyle="round" paddingX="md" paddingY="sm" gap={2}>
           <Box flexDirection={flow} alignItems="center" gap={2}>
             <Text dir={dir}>{box.text}</Text>
-            <Text>{box.arrow}</Text>
+            {/* ltr: kept in order, so the Hebrew arrow's head stays at the buttons */}
+            <Text dir="ltr">{box.arrow}</Text>
           </Box>
           <Box flexDirection={flow} gap={1}>
             <Button

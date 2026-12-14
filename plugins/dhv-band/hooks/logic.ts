@@ -460,15 +460,16 @@ export function coldQuestion(lang: Lang, idleMin: number, isNotesCurrent: boolea
 export const NEW_CHAT_WORDS = {
   en: {
     // the box's line; an arrow drawn beside it points at the buttons (inside the text it can land on the wrong side)
-    text: 'Chat summarised. To open a new chat that picks up where we left off',
-    arrow: '→',
+    text: 'Chat summarised. For a new chat', // shorter than the Hebrew (Dan, 14.12)
+    // a long arrow, head at the buttons (Dan, 14.12: 'much longer')
+    arrow: '────────────→',
     yes: 'New chat',
     no: 'Stay here',
     typeClear: 'To open the new chat, type /clear.',
   },
   he: {
     text: "הצ'אט סוכם. לפתיחת צ'אט חדש שממשיך מאיפה שעצרנו",
-    arrow: '←',
+    arrow: '←────────────',
     yes: "צ'אט חדש",
     no: 'להישאר כאן',
     typeClear: "כדי לפתוח צ'אט חדש הקלידו /clear.",
@@ -523,7 +524,7 @@ export function sameFolder(a: string, b: string): boolean {
 }
 
 /** This row's version, written into the trace: bump it with .claude-plugin/plugin.json. */
-export const ROW_VERSION = '0.8.0'
+export const ROW_VERSION = '0.8.1'
 
 /** Lines kept in the trace file: the newest, so one failed run is always there to read. */
 export const TRACE_MAX_LINES = 200
