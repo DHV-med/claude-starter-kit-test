@@ -41,6 +41,7 @@ declare module 'claude-code' {
       budget: number | null
       /** True on a pay-per-use seat: only then are dollars drawn. */
       isPaid: boolean
+      isOffering: boolean
       warm: Shaped<Warm>
     }
   }

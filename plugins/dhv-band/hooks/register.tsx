@@ -6,9 +6,11 @@
 // 6. a Start button (runs /start) until the person finished a first /start stage,
 // 7. before a message to a long chat gone cold: a question with a "send anyway"
 // button (the dhv-team hook's text hold stays beneath it, for when no one answers),
-// 8. once a handoff turn has saved notes: a question card offers the fresh chat (/clear);
-// the save-notes button itself never changes (Dan, 14.12: people must see it clearly),
+// 8. once a handoff turn has saved notes: a framed box under the row offers the fresh chat
+// (/clear) or staying; drawn by the row itself, not the app's question card, after which a
+// chat on a colleague's PC stayed stuck as working (14.12); the save-notes button never changes,
 // 9. a short trace of the handoff steps in ~/.claude/state/dhv-band-trace.log (names and yes/no only).
+// 10. the DHVmed logo opens the row (Dan's pick, 14.12).
 // Every reader fails soft: an error leaves the row empty, never the chat broken.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionRateLimit, Timer } from 'claude-code'
@@ -55,6 +57,7 @@ import {
   seatFromSettings,
   warmStopReason,
 } from './logic'
+import { LOGO_PNG } from './logo'
 
 const reply = atom({ plugin: 'dhv-band', key: 'reply' } as const, null as Reply | null, {
   shape: 'reply-1',
@@ -69,6 +72,8 @@ const needsStart = atom({ plugin: 'dhv-band', key: 'needsStart' } as const, fals
 const usd = atom({ plugin: 'dhv-band', key: 'usd' } as const, null as number | null)
 const budget = atom({ plugin: 'dhv-band', key: 'budget' } as const, null as number | null)
 const isPaid = atom({ plugin: 'dhv-band', key: 'isPaid' } as const, false)
+// the new-chat box is on screen: set once notes are saved, cleared by a press or the next message
+const isOffering = atom({ plugin: 'dhv-band', key: 'isOffering' } as const, false)
 const warm = atom({ plugin: 'dhv-band', key: 'warm' } as const, WARM_OFF as Warm, {
   shape: 'warm-1',
 })
@@ -106,10 +111,6 @@ const mod = {
   // a handoff ran since the last main turn ended: typed, the button or the skill (its reply may lack the closing line)
   isHandoffRun: false,
   offerTimer: undefined as Timer | undefined,
-  // the new-chat question is on screen: never two at once
-  isAsking: false,
-  // main turns started so far: a yes given after the person went on (even a finished turn) is late
-  turnCount: 0,
   // trace lines are written one after another, never two at once
   traceChain: Promise.resolve() as Promise<void>,
 }
@@ -341,18 +342,17 @@ async function notesSavedAt($: $, cwd: string): Promise<number | null> {
 }
 
 /**
- * The turn that just ended was a handoff and saved the notes: a question card
+ * The turn that just ended was a handoff and saved the notes: a box under the row
  * offers the fresh chat, so nobody has to remember /clear. Notes count as saved
  * when this turn wrote HANDOFF.md in the chat's folder, or the nearest
  * HANDOFF.md changed during the turn. Notes saved outside this chat's folder (a
- * chat with no work folder) get no question: a fresh chat here would not be
- * handed them. Runs off a timer, after the turn's hook; the app draws a card
- * asked while the chat is idle (seen 14.12 in the desktop app).
+ * chat with no work folder) get no box: a fresh chat here would not be handed
+ * them. Runs off a timer, after the turn's hook.
  */
 async function offerNewChat($: $): Promise<void> {
-  if (mod.isWorking || mod.isAsking) {
-    await trace($, 'offer', { skipped: mod.isAsking ? 'asking' : 'working' })
-    return // the person already went on, or the card is already up
+  if (mod.isWorking) {
+    await trace($, 'offer', { skipped: 'working' })
+    return // the person already went on
   }
   let isSaved = mod.isNotesWrittenHere
   if (!isSaved) {
@@ -360,24 +360,7 @@ async function offerNewChat($: $): Promise<void> {
     isSaved = isNotesNewlySaved(savedAt, mod.turnStartedAt, 0)
   }
   await trace($, 'offer', { notesSaved: isSaved, byWrite: mod.isNotesWrittenHere })
-  if (!isSaved) return
-  const w = NEW_CHAT_WORDS[(await read($, lang)) ?? 'he']
-  mod.isAsking = true
-  const askedAtTurn = mod.turnCount
-  let answer: string
-  try {
-    answer = await $.ui.ask(w.question, { options: [w.yes, w.no], header: w.header })
-  } catch {
-    await trace($, 'ask', { answer: 'closed' })
-    return // closed, or nobody to ask: the chat stays as it is
-  } finally {
-    mod.isAsking = false
-  }
-  const isYes = answer === w.yes
-  await trace($, 'ask', { answer: isYes ? 'new-chat' : 'stay' })
-  // a late yes never clears a chat the person has already carried on in
-  if (!isYes || mod.isWorking || mod.turnCount !== askedAtTurn) return
-  await openNewChat($, w)
+  if (isSaved) await update($, isOffering, () => true)
 }
 
 /**
@@ -511,6 +494,7 @@ export const register: Register = on => {
         mod.turnStartedAt = 0
         mod.isHandoffRun = false
         mod.isNotesWrittenHere = false
+        await update($, isOffering, () => false)
       } catch {
         // nothing to undo
       }
@@ -536,8 +520,12 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       mod.isWorking = true
-      mod.turnCount += 1
       mod.offerTimer?.cancel()
+      // the person went on: the box goes, and never clears a chat they carried on in
+      if (await read($, isOffering)) {
+        await update($, isOffering, () => false)
+        await trace($, 'box', { gone: 'next-message' })
+      }
       mod.turnStartedAt = await $.clock.now().catch(() => 0)
       mod.isNotesWrittenHere = false
     }
@@ -688,10 +676,16 @@ export const register: Register = on => {
     const spent = await read($, usd)
     const dollars = paid && spent !== null ? costText(spent) : null
     const used = await read($, budget)
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const offering = await read($, isOffering)
+    const box = NEW_CHAT_WORDS[language]
+    // Hebrew reads right to left: the box's words at the right edge, its buttons at the left
+    const flow = language === 'he' ? 'row-reverse' : 'row'
+    const { Box, Button, Image, Text } = $.ui.resolve(e)
 
     return (
-      <Box flexDirection="row" gap={2}>
+      <Box flexDirection="column" gap={1}>
+      <Box flexDirection="row" alignItems="center" gap={2}>
+        <Image key="dhv-logo" source={{ png: LOGO_PNG }} columns={8} rows={1} alt="DHVmed" />
         {offerStart && (
           <Button
             key="start"
@@ -720,10 +714,12 @@ export const register: Register = on => {
           </Text>
         )}
         {dollars !== null && (
-          // always left to right: "~$0.84" must not turn into "$0.84~" in a Hebrew row
-          <Text key="usd" dir="ltr" dimColor>
-            {dollars}
-          </Text>
+          // the figure always left to right ("~$0.84" must not turn into "$0.84~"), its label
+          // a piece of its own on the side a reader starts from (Dan, 14.12)
+          <Box key="usd" flexDirection={flow} gap={1}>
+            <Text dir={dir}>{words.cost}</Text>
+            <Text dir="ltr">{dollars}</Text>
+          </Box>
         )}
         {paid && used !== null && (
           <Text key="budget" dir={dir} color={used >= 80 ? 'warning' : undefined} dimColor={used < 80}>
@@ -731,6 +727,8 @@ export const register: Register = on => {
           </Text>
         )}
         {(isWarm || keep.isOn) && (
+          // the regular colour while off, like the other buttons (Dan, 14.12: orange read as a
+          // warning); green once on, where a coloured Text child carries the colour
           <Button
             key="keep-warm"
             label={keep.isOn ? words.keepWarmOn : words.keepWarm}
@@ -742,10 +740,7 @@ export const register: Register = on => {
               )
             }}
           >
-            {/* a Button has no colour of its own: the coloured Text child carries it */}
-            <Text dir={dir} color={keep.isOn ? 'success' : 'warning'}>
-              {keep.isOn ? words.keepWarmOn : words.keepWarm}
-            </Text>
+            {keep.isOn ? <Text dir={dir} color="success">{words.keepWarmOn}</Text> : undefined}
           </Button>
         )}
         {last !== null && (
@@ -754,7 +749,6 @@ export const register: Register = on => {
           <Button
             key="qa"
             label={words.qa}
-            dimColor
             onPress={async () => {
               await switchWarmOff($)
               await fillCommand($, 'qa', words.noQa)
@@ -765,7 +759,6 @@ export const register: Register = on => {
           <Button
             key="bulletproof"
             label={words.bulletproof}
-            dimColor
             onPress={async () => {
               await switchWarmOff($)
               await fillCommand($, 'bulletproof', words.noBulletproof)
@@ -775,7 +768,6 @@ export const register: Register = on => {
         <Button
           key="handoff"
           label={words.handoff}
-          dimColor
           onPress={async () => {
             await switchWarmOff($)
             // counted here too: a command the row runs may raise no prompt event
@@ -785,6 +777,37 @@ export const register: Register = on => {
             await trace($, 'handoff', { by: 'button', ran: isRun })
           }}
         />
+      </Box>
+      {offering && (
+        // full width, a thin frame: the words with an arrow at the reader's start, the
+        // buttons at the far edge, the new chat nearest the words (look Dan chose, 14.12)
+        <Box flexGrow={1} flexDirection={flow} justifyContent="space-between" alignItems="center" borderStyle="round" paddingX="md" paddingY="sm" gap={2}>
+          <Box flexDirection={flow} alignItems="center" gap={2}>
+            <Text dir={dir}>{box.text}</Text>
+            <Text>{box.arrow}</Text>
+          </Box>
+          <Box flexDirection={flow} gap={1}>
+            <Button
+              key="new-chat"
+              label={box.yes}
+              variant="primary"
+              onPress={async () => {
+                await update($, isOffering, () => false)
+                await trace($, 'box', { press: 'new-chat' })
+                await openNewChat($, box)
+              }}
+            />
+            <Button
+              key="stay"
+              label={box.no}
+              onPress={async () => {
+                await update($, isOffering, () => false)
+                await trace($, 'box', { press: 'stay' })
+              }}
+            />
+          </Box>
+        </Box>
+      )}
       </Box>
     )
   })

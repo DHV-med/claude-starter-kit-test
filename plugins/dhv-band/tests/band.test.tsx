@@ -618,6 +618,33 @@ test('a Team seat never sees dollars, though the engine counts them', async ($, 
   await ui.unmount()
 })
 
+test('the price carries its label beside the figure, עלות in Hebrew', async ($, on) => {
+  await boot($, on, { settings: '{"seat":"gateway"}' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'עלות' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('and Cost in English', async ($, on) => {
+  await boot($, on, { settings: '{"language":"en","seat":"gateway"}' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'Cost' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the row opens with the DHVmed logo, and its buttons are not dimmed', async ($, on) => {
+  await boot($, on, { settings: '{"seat":"team"}' })
+  await reply($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Image', key: 'dhv-logo' })).toBeDefined()
+  for (const key of ['keep-warm', 'qa', 'bulletproof', 'handoff']) {
+    const b = await ui.find({ type: 'Button', key })
+    expect(b).toBeDefined()
+    expect((b?.props as { dimColor?: boolean } | undefined)?.dimColor).toBeUndefined()
+  }
+  await ui.unmount()
+})
+
 test('a subscription never sees dollars, whatever the settings say', async ($, on) => {
   await boot($, on, {
     settings: '{"language":"en","seat":"gateway"}',
@@ -891,19 +918,34 @@ function saveNotes(world: World, at: number) {
   world.files = { ...REPO, [NOTES]: { text: '# Handoff', mtimeMs: at } }
 }
 
-/** The row's last button: always Handoff (Dan, 14.12), never a New chat button. */
+/** The row's last button: always Handoff (Dan, 14.12); the new chat sits in the box under it. */
 async function lastButton($: Engine) {
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const handoff = await ui.find({ type: 'Button', key: 'handoff' })
-  const fresh = await ui.find({ type: 'Button', key: 'new-chat' })
   await ui.unmount()
-  return fresh !== undefined ? `new:${fresh.text}` : handoff !== undefined ? `handoff:${handoff.text}` : 'none'
+  return handoff !== undefined ? `handoff:${handoff.text}` : 'none'
 }
 
-/** How many times the new-chat card was asked, in either language. */
-function offered(world: World): number {
-  const qs: string[] = [NEW_CHAT_WORDS.he.question, NEW_CHAT_WORDS.en.question]
-  return (world.asked ?? []).filter(q => qs.includes(q)).length
+/** Whether the new-chat box is on screen, and its words. */
+async function box($: Engine, surface: string = 'desktop') {
+  const ui = await $.ui.mount({ ...BAND, surface } as never)
+  const fresh = await ui.find({ type: 'Button', key: 'new-chat' })
+  const stay = await ui.find({ type: 'Button', key: 'stay' })
+  const text = await allText(ui)
+  await ui.unmount()
+  return { isShown: fresh !== undefined, yes: fresh?.text, no: stay?.text, text }
+}
+
+/** Presses one of the box's buttons. */
+async function pressBox($: Engine, key: 'new-chat' | 'stay') {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key })
+  await ui.unmount()
+}
+
+/** 1 when the box is up, 0 when not (the tests' old count of question cards). */
+async function offered($: Engine): Promise<number> {
+  return (await box($)).isShown ? 1 : 0
 }
 
 test('only a reply that closes a handoff counts, in either language', () => {
@@ -938,36 +980,55 @@ test('which saves count as notes saved by this turn', () => {
   expect(isNotesNewlySaved(T0 + 5, 0, 0)).toBe(false) // no turn seen yet
 })
 
-test('a turn that saved notes asks in a card; צ\'אט חדש runs /clear and the button stays סיכום', async ($, on) => {
-  const { seen, world } = newChatWorld(on, { answer: NEW_CHAT_WORDS.he.yes })
-  const { clock } = await boot($, on, world)
-  await turn($, clock, () => saveNotes(world, T0 + 1000))
-  expect(world.asked).toEqual([NEW_CHAT_WORDS.he.question])
-  expect(seen.ran).toEqual(['clear'])
-  expect(seen.toasts).toEqual([])
-  expect(await lastButton($)).toBe('handoff:סיכום')
-})
-
-test('"stay here" or closing the card leaves the chat as it is', async ($, on) => {
+test('a turn that saved notes shows the box; צ\'אט חדש runs /clear and the button stays סיכום', async ($, on) => {
   const { seen, world } = newChatWorld(on)
   const { clock } = await boot($, on, world)
   await turn($, clock, () => saveNotes(world, T0 + 1000))
-  expect(offered(world)).toBe(1)
-  world.answer = 'close'
+  const shown = await box($)
+  expect(shown.isShown).toBe(true)
+  expect(shown.text).toContain(NEW_CHAT_WORDS.he.text)
+  expect(shown.text).toContain('←')
+  expect(shown.yes).toBe("צ'אט חדש")
+  expect(world.asked).toEqual([]) // no question card: the app's card left a chat stuck (14.12)
+  await pressBox($, 'new-chat')
+  expect(seen.ran).toEqual(['clear'])
+  expect(seen.toasts).toEqual([])
+  expect(await offered($)).toBe(0)
+  expect(await lastButton($)).toBe('handoff:סיכום')
+})
+
+test('"stay here" closes the box and leaves the chat as it is; the next handoff shows it again', async ($, on) => {
+  const { seen, world } = newChatWorld(on)
+  const { clock } = await boot($, on, world)
+  await turn($, clock, () => saveNotes(world, T0 + 1000))
+  expect(await offered($)).toBe(1)
+  await pressBox($, 'stay')
+  expect(await offered($)).toBe(0)
   await turn($, clock, () => saveNotes(world, T0 + 10 * MINUTE))
-  expect(offered(world)).toBe(2)
+  expect(await offered($)).toBe(1)
   expect(seen.ran).toEqual([])
   expect(seen.toasts).toEqual([])
   expect(await lastButton($)).toBe('handoff:סיכום')
 })
 
-test('in English the card asks in English', async ($, on) => {
-  const { seen, world } = newChatWorld(on, { settings: '{"language":"en"}', answer: 'New chat' })
+test('in English the box speaks English, its arrow pointing right', async ($, on) => {
+  const { seen, world } = newChatWorld(on, { settings: '{"language":"en"}' })
   const { clock } = await boot($, on, world)
   await turn($, clock, () => saveNotes(world, T0 + 1000))
-  expect(world.asked).toEqual([NEW_CHAT_WORDS.en.question])
+  const shown = await box($)
+  expect(shown.text).toContain(NEW_CHAT_WORDS.en.text)
+  expect(shown.text).toContain('→')
+  expect([shown.yes, shown.no]).toEqual(['New chat', 'Stay here'])
+  await pressBox($, 'new-chat')
   expect(seen.ran).toEqual(['clear'])
   expect(await lastButton($)).toBe('handoff:Handoff')
+})
+
+test('the box draws on every surface', async ($, on) => {
+  const { world } = newChatWorld(on)
+  const { clock } = await boot($, on, world)
+  await turn($, clock, () => saveNotes(world, T0 + 1000))
+  for (const surface of SURFACES) expect((await box($, surface)).isShown).toBe(true)
 })
 
 test('a typed /handoff counts though no skill event comes and the reply skips the closing line (13.12)', async ($, on) => {
@@ -975,7 +1036,7 @@ test('a typed /handoff counts though no skill event comes and the reply skips th
   const { clock } = await boot($, on, world)
   await $.prompt.submit({ text: '/handoff', command: { name: 'handoff', args: '' }, wait: false, origin: { kind: 'composer' } } as never)
   await turn($, clock, () => saveNotes(world, T0 + 1000), 'The handoff is saved in HANDOFF.md.')
-  expect(offered(world)).toBe(1)
+  expect(await offered($)).toBe(1)
 })
 
 test('the Handoff button counts as a handoff, whatever the reply says', async ($, on) => {
@@ -986,7 +1047,7 @@ test('the Handoff button counts as a handoff, whatever the reply says', async ($
   await ui.unmount()
   expect(seen.ran).toEqual(['handoff'])
   await turn($, clock, () => saveNotes(world, T0 + 1000), 'Saved.')
-  expect(offered(world)).toBe(1)
+  expect(await offered($)).toBe(1)
 })
 
 test('a handoff skill run on plain words counts though the reply skips the closing line', async ($, on) => {
@@ -994,7 +1055,7 @@ test('a handoff skill run on plain words counts though the reply skips the closi
   const { clock } = await boot($, on, world)
   await $.skill.prompt({ skill: 'dhv-team:handoff', text: 'write the notes' })
   await turn($, clock, () => saveNotes(world, T0 + 1000), 'The handoff is saved in HANDOFF.md.')
-  expect(offered(world)).toBe(1)
+  expect(await offered($)).toBe(1)
 })
 
 test('Claude calling the Skill tool for a handoff counts, with no skill event (13.12 probe)', async ($, on) => {
@@ -1010,7 +1071,7 @@ test('Claude calling the Skill tool for a handoff counts, with no skill event (1
     },
     'The handoff is saved in HANDOFF.md.',
   )
-  expect(offered(world)).toBe(1)
+  expect(await offered($)).toBe(1)
 })
 
 test('Claude writing HANDOFF.md in the chat folder counts, even when the file time says nothing', async ($, on) => {
@@ -1018,14 +1079,14 @@ test('Claude writing HANDOFF.md in the chat folder counts, even when the file ti
   const { clock } = await boot($, on, world)
   // the file system shows no change (a time it could not read): the write itself is the proof
   await turn($, clock, () => $.tool.call({ tool: 'Write', file_path: NOTES, content: '# Handoff' } as never))
-  expect(offered(world)).toBe(1)
+  expect(await offered($)).toBe(1)
 })
 
 test('notes written into another folder get no question: a fresh chat here would not be handed them', async ($, on) => {
   const { world } = newChatWorld(on)
   const { clock } = await boot($, on, world)
   await turn($, clock, () => $.tool.call({ tool: 'Write', file_path: '/home/someone/Documents/Claude/notes/HANDOFF.md', content: '# Handoff' } as never))
-  expect(offered(world)).toBe(0)
+  expect(await offered($)).toBe(0)
 })
 
 test('the tour or /kickoff creating HANDOFF.md offers nothing: only a handoff does', async ($, on) => {
@@ -1041,7 +1102,7 @@ test('the tour or /kickoff creating HANDOFF.md offers nothing: only a handoff do
     },
     'יצרתי את קובצי הסיכום בתיקיית העבודה. נמשיך לשלב הבא?',
   )
-  expect(offered(world)).toBe(0)
+  expect(await offered($)).toBe(0)
 })
 
 test('a handoff that saved nothing offers nothing, and does not carry over to the next turn', async ($, on) => {
@@ -1049,81 +1110,60 @@ test('a handoff that saved nothing offers nothing, and does not carry over to th
   const { clock } = await boot($, on, world)
   await $.skill.prompt({ skill: 'handoff', text: 'write the notes' })
   await turn($, clock, undefined, 'Nothing to save yet.')
-  expect(offered(world)).toBe(0)
+  expect(await offered($)).toBe(0)
   await turn($, clock, () => saveNotes(world, T0 + 5 * MINUTE), 'יצרתי את קובצי הסיכום בתיקיית העבודה.')
-  expect(offered(world)).toBe(0)
+  expect(await offered($)).toBe(0)
 })
 
-test('the card is asked once per handoff, not again on the next message', async ($, on) => {
-  const { world } = newChatWorld(on)
-  const { clock } = await boot($, on, world)
-  await turn($, clock, () => saveNotes(world, T0 + 1000))
-  expect(offered(world)).toBe(1)
-  await turn($, clock, undefined, 'more work, the notes untouched')
-  expect(offered(world)).toBe(1)
-})
-
-test('a late yes never clears a chat the person already carried on in', async ($, on) => {
+test('the box shows once per handoff and goes when the person sends the next message', async ($, on) => {
   const { seen, world } = newChatWorld(on)
-  let answerNow: (a: string) => void = () => undefined
-  // the card stays open until the test answers it
-  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
-    const q = (e.questions as Array<{ question: string }>)[0]?.question ?? ''
-    world.asked?.push(q)
-    return new Promise(resolve => {
-      answerNow = a => resolve({ result: { questions: e.questions, answers: { [q]: a } } } as never)
-    }) as never
-  })
   const { clock } = await boot($, on, world)
   await turn($, clock, () => saveNotes(world, T0 + 1000))
-  expect(offered(world)).toBe(1)
+  expect(await offered($)).toBe(1)
+  // the person carried on: the box is gone, so no late press can clear this chat
   await $.turn.start({ text: 'y', turnId: 't2' })
-  answerNow(NEW_CHAT_WORDS.he.yes)
-  await clock.advance(10)
+  expect(await offered($)).toBe(0)
+  await $.turn.complete({ turnId: 't2', answer: 'more work, the notes untouched', durationMs: 1, isAborted: false, reason: 'answer' })
+  await clock.advance(NEW_CHAT_DELAY_MS + 1000)
+  expect(await offered($)).toBe(0)
   expect(seen.ran).toEqual([])
 })
 
-test('a yes on an old card after the next reply has finished clears nothing either', async ($, on) => {
-  const { seen, world } = newChatWorld(on)
-  let answerNow: (a: string) => void = () => undefined
-  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
-    const q = (e.questions as Array<{ question: string }>)[0]?.question ?? ''
-    world.asked?.push(q)
-    return new Promise(resolve => {
-      answerNow = a => resolve({ result: { questions: e.questions, answers: { [q]: a } } } as never)
-    }) as never
-  })
+test('a new chat (/clear) starts with no box', async ($, on) => {
+  const { world } = newChatWorld(on)
+  on('session.end', () => ({ sessionId: 's' }) as never)
   const { clock } = await boot($, on, world)
   await turn($, clock, () => saveNotes(world, T0 + 1000))
-  await turn($, clock, undefined, 'more work, the notes untouched')
-  answerNow(NEW_CHAT_WORDS.he.yes)
-  await clock.advance(10)
-  expect(seen.ran).toEqual([])
+  expect(await offered($)).toBe(1)
+  await $.session.end({ reason: 'clear' } as never)
+  expect(await offered($)).toBe(0)
 })
 
 test('no question: no notes in the chat folder, notes from before the turn, a helper turn', async ($, on) => {
   const { world } = newChatWorld(on)
   const { clock } = await boot($, on, world)
   await turn($, clock) // nothing saved (a chat with no work folder saves elsewhere)
-  expect(offered(world)).toBe(0)
+  expect(await offered($)).toBe(0)
   saveNotes(world, T0 - MINUTE)
   await clock.advance(MINUTE)
   await turn($, clock) // old notes, untouched by this turn
-  expect(offered(world)).toBe(0)
+  expect(await offered($)).toBe(0)
   await $.turn.complete({ turnId: 's1', agentId: 'helper', answer: HANDOFF_END, durationMs: 1, isAborted: false, reason: 'answer' } as never)
   await clock.advance(NEW_CHAT_DELAY_MS + 1000)
-  expect(offered(world)).toBe(0)
+  expect(await offered($)).toBe(0)
 })
 
 test('a refused /clear goes into an empty box; with a draft there, a line says what to type', async ($, on) => {
-  const { seen, world } = newChatWorld(on, { answer: NEW_CHAT_WORDS.he.yes })
+  const { seen, world } = newChatWorld(on)
   const { clock } = await boot($, on, world)
   seen.refuseClear = true
   await turn($, clock, () => saveNotes(world, T0 + 1000))
+  await pressBox($, 'new-chat')
   expect(seen.filled).toEqual(['/clear'])
   expect(seen.toasts).toEqual([])
   seen.draft = 'half a sentence'
   await turn($, clock, () => saveNotes(world, T0 + 10 * MINUTE))
+  await pressBox($, 'new-chat')
   expect(seen.filled).toEqual(['/clear']) // the draft is never replaced
   expect(seen.toasts).toEqual([NEW_CHAT_WORDS.he.typeClear])
 })
@@ -1147,7 +1187,8 @@ test('the trace names the row version and each handoff step, never what was writ
   expect(log).toContain('notes-write here=true')
   expect(log).toContain('turn-end handoffRun=true closingLine=false notesWrittenHere=true')
   expect(log).toContain('offer notesSaved=true byWrite=true')
-  expect(log).toContain('ask answer=stay')
+  await pressBox($, 'stay')
+  expect(world.writes?.[TRACE] ?? '').toContain('box press=stay')
   expect(log).not.toContain('Secret')
   expect(log).not.toContain('Saved.')
 })

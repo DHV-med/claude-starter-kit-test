@@ -33,6 +33,7 @@ export const WORDS = {
     shown: 'The band is shown.',
     usage: 'Use /band hide or /band show.',
     budget: 'budget',
+    cost: 'Cost',
   },
   he: {
     warm: 'פעיל',
@@ -55,6 +56,7 @@ export const WORDS = {
     shown: 'השורה מוצגת.',
     usage: 'אפשר /band hide או /band show.',
     budget: 'תקציב',
+    cost: 'עלות',
   },
 } as const
 
@@ -457,15 +459,16 @@ export function coldQuestion(lang: Lang, idleMin: number, isNotesCurrent: boolea
  */
 export const NEW_CHAT_WORDS = {
   en: {
-    header: 'Notes saved',
-    question: 'The notes are saved, and a new chat starts from them. Open a new chat now?',
+    // the box's line; an arrow drawn beside it points at the buttons (inside the text it can land on the wrong side)
+    text: 'Chat summarised. To open a new chat that picks up where we left off',
+    arrow: '→',
     yes: 'New chat',
     no: 'Stay here',
     typeClear: 'To open the new chat, type /clear.',
   },
   he: {
-    header: 'הסיכום נשמר',
-    question: "הסיכום נשמר, וצ'אט חדש ימשיך ממנו. לפתוח צ'אט חדש עכשיו?",
+    text: "הצ'אט סוכם. לפתיחת צ'אט חדש שממשיך מאיפה שעצרנו",
+    arrow: '←',
     yes: "צ'אט חדש",
     no: 'להישאר כאן',
     typeClear: "כדי לפתוח צ'אט חדש הקלידו /clear.",
@@ -520,7 +523,7 @@ export function sameFolder(a: string, b: string): boolean {
 }
 
 /** This row's version, written into the trace: bump it with .claude-plugin/plugin.json. */
-export const ROW_VERSION = '0.7.6'
+export const ROW_VERSION = '0.8.0'
 
 /** Lines kept in the trace file: the newest, so one failed run is always there to read. */
 export const TRACE_MAX_LINES = 200
