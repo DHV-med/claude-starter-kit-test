@@ -450,18 +450,24 @@ export function coldQuestion(lang: Lang, idleMin: number, isNotesCurrent: boolea
 }
 
 /**
- * Once a handoff has saved the notes, the Handoff button turns into a new-chat
- * button until the next message: "then type /clear" was a step people had to
- * remember (10.12). Until 0.7.5 this was a question card, never seen drawn in the
- * app after a handoff (13.12); a button in the row is always drawn.
+ * Once a handoff has saved the notes, a question card offers the fresh chat:
+ * "then type /clear" was a step people had to remember (10.12). In 0.7.5 the
+ * Handoff button turned into New chat instead; Dan (14.12): a card people see
+ * clearly, the button always reads Handoff / סיכום.
  */
 export const NEW_CHAT_WORDS = {
   en: {
-    button: 'New chat',
+    header: 'Notes saved',
+    question: 'The notes are saved, and a new chat starts from them. Open a new chat now?',
+    yes: 'New chat',
+    no: 'Stay here',
     typeClear: 'To open the new chat, type /clear.',
   },
   he: {
-    button: "צ'אט חדש",
+    header: 'הסיכום נשמר',
+    question: "הסיכום נשמר, וצ'אט חדש ימשיך ממנו. לפתוח צ'אט חדש עכשיו?",
+    yes: "צ'אט חדש",
+    no: 'להישאר כאן',
     typeClear: "כדי לפתוח צ'אט חדש הקלידו /clear.",
   },
 } as const
@@ -514,7 +520,7 @@ export function sameFolder(a: string, b: string): boolean {
 }
 
 /** This row's version, written into the trace: bump it with .claude-plugin/plugin.json. */
-export const ROW_VERSION = '0.7.5'
+export const ROW_VERSION = '0.7.6'
 
 /** Lines kept in the trace file: the newest, so one failed run is always there to read. */
 export const TRACE_MAX_LINES = 200

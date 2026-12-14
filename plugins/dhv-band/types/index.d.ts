@@ -42,8 +42,6 @@ declare module 'claude-code' {
       /** True on a pay-per-use seat: only then are dollars drawn. */
       isPaid: boolean
       warm: Shaped<Warm>
-      /** True once a handoff turn saved the notes: the Handoff button reads New chat until the next message. */
-      newChat: boolean
     }
   }
 }
