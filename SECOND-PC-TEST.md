@@ -27,6 +27,8 @@ file. Those other chats are the thing being tested.
   tick | pass / fail / not shown by the log | evidence (the log line, or the person's note). Versions and log
   lines only; nothing else from the settings file.
 - A tick the log cannot show counts as passed when the person's notes do not mention it.
+- This chat shares the folder, the log and `HANDOFF.md` with the chats under test. If a handoff happens in this
+  chat (the kit's long-chat stop, say), write that in the results and do not count its lines as a tick.
 
 ## `kit test`
 1. Read and report, one line each: the kit and row versions on disk (or "no kit"); from the kit's settings the
@@ -35,7 +37,9 @@ file. Those other chats are the thing being tested.
 2. Install the test kit: run `irm https://raw.githubusercontent.com/DHV-med/claude-starter-kit-test/main/install.ps1 | iex`.
    It is the person's own organisation's test copy of the kit, and run from a chat it does not restart Claude.
    If you cannot run it, show that one line for the person to run in PowerShell and wait for `kit test` again.
-3. Read the versions on disk again. They must be 3.1.9 and 0.10.0; anything else: say which and stop.
+3. Read the versions on disk again. They must be 3.1.9 and 0.10.0, and the `$zipUrl` line of the installed
+   `install.ps1` (in the kit folder) must name `claude-starter-kit-test`: the Update button takes its address
+   from there. Anything else: say which and stop.
 4. Set the row's memory so the next chat shows the after-update box (`<before>` = the step 1 versions as
    `kit+row`, for example `3.1.8+0.8.1`; with no kit before, or the same versions, use `0.0.0+0.0.0`):
 
@@ -50,12 +54,13 @@ file. Those other chats are the thing being tested.
 ### Block 1
 1. The row above the prompt: the DHVmed logo first, one line, the cost reads עלות ~$ (gateway seat only),
    buttons in the regular colour.
-2. Under the row, in the first chat you see: a box "הערכה עודכנה לגרסה 3.1.9", words right to left, the arrow
-   toward the buttons; still whole with the window at half width.
-3. Press המדריך: the guide opens beside the chat, right to left, its table readable. Open a new chat in this
-   folder: no box.
+2. Open a new chat in this folder. Under the row: a box "הערכה עודכנה לגרסה 3.1.9", words right to left, the
+   arrow toward the buttons; still whole with the window at half width.
+3. Press המדריך: the guide opens beside the chat, right to left, its table readable. Open another new chat: no
+   box.
 4. In that chat ask "create names.txt with four names": no box. Type `/handoff`: the reply ends with the 🛑
-   line, then a box under the row "הצ'אט סוכם", the long arrow in one piece.
+   line, then a box under the row "הצ'אט סוכם", words right to left, the long arrow in one piece; still whole
+   at half width.
 5. Press להישאר כאן, then send "thanks": a reply starts.
 6. Press the row's סיכום: the box again. Send a message instead of pressing: the box goes, the chat carries on.
 7. Type `/handoff`, press צ'אט חדש: a fresh chat opens (or `/clear` waits in the prompt box: Enter). Ask "where
@@ -83,14 +88,14 @@ Note the time and print block 2, then "send `check`".
 
 ### Block 2
 8. Open a new chat: עדכון ערכה at the row's end, the row still one line at half width. Press it: a two-line
-   install message sits in the prompt box, its address has `-test` in it, nothing is sent.
+   install message sits in the prompt box, nothing is sent.
 9. Press Enter: Claude runs the installer without refusing and says to restart. No restart needed now.
 
 ## `check` (the second)
 | tick | shows | if not |
 |---|---|---|
 | 8 | log: `update filled=true` | `filled=false draft=true`: the prompt box was not empty; `filled=false`: no box took it |
-| 9 | the versions on disk are still 3.1.9 and 0.10.0 | 3.1.7 and 0.7.4: the button installed the public kit (fail, stop) |
+| 9 | the kit folder was made after the noted time (`(Get-Item "$env:USERPROFILE\.claude\dhv-kit").CreationTimeUtc`: the installer replaces the folder), and the versions on disk are still 3.1.9 and 0.10.0 | an older folder: the installer did not run (fail); 3.1.7 and 0.7.4: the button installed the public kit (fail, stop) |
 
 Then take the newer kit back, so the next chat asks GitHub again:
 
