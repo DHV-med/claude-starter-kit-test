@@ -13,14 +13,16 @@ file. Those other chats are the thing being tested.
   tick that failed, in one line. Words after `check` or `done` are the person's notes on what looked wrong
   (`check 2 scrambled`): put them in the results.
 - Commands are Windows PowerShell. The places:
-  - the kit: `$HOME\.claude\dhv-kit` (versions in `plugins\dhv-team\.claude-plugin\plugin.json` and
+  - the kit: `$env:USERPROFILE\.claude\dhv-kit` (versions in `plugins\dhv-team\.claude-plugin\plugin.json` and
     `plugins\dhv-band\.claude-plugin\plugin.json`)
-  - the kit's settings: `$HOME\.claude\dhv-kit.json`
-  - the row's memory: `$HOME\.claude\state\dhv-band-kit.json`
-  - the row's log: `$HOME\.claude\state\dhv-band-trace.log` (one line per step: time in UTC, step name, facts
+  - the kit's settings: `$env:USERPROFILE\.claude\dhv-kit.json`
+  - the row's memory: `$env:USERPROFILE\.claude\state\dhv-band-kit.json`
+  - the row's log: `$env:USERPROFILE\.claude\state\dhv-band-trace.log` (one line per step: time in UTC, step name, facts
     as name=value; the newest 200 lines)
 - **Every chat on the PC writes into that one log and no line names its chat.** Judge by step name, among the
   lines later than the time you noted at the end of your previous reply. Never by "the last line".
+- A step can happen several times in a block (three handoffs in block 1). **One bad line fails its tick even
+  when good lines of the same step are there too**: read every line of the step, not the first match.
 - Keep `kit-test-results.md` in this folder and rewrite it after each word: the stage reached, then a table
   tick | pass / fail / not shown by the log | evidence (the log line, or the person's note). Versions and log
   lines only; nothing else from the settings file.
@@ -38,7 +40,7 @@ file. Those other chats are the thing being tested.
    `kit+row`, for example `3.1.8+0.8.1`; with no kit before, or the same versions, use `0.0.0+0.0.0`):
 
    ```powershell
-   New-Item -Force -ItemType Directory "$HOME\.claude\state" | Out-Null; [IO.File]::WriteAllText("$HOME\.claude\state\dhv-band-kit.json", '{"seen":"<before>"}')
+   New-Item -Force -ItemType Directory "$env:USERPROFILE\.claude\state" | Out-Null; [IO.File]::WriteAllText("$env:USERPROFILE\.claude\state\dhv-band-kit.json", '{"seen":"<before>"}')
    ```
 
 5. Note the time. Print block 1 under this line: "Quit Claude from the tray icon (Quit, not the X) and open it
@@ -66,7 +68,7 @@ file. Those other chats are the thing being tested.
 | 2 | `kit box=true team=3.1.9 band=0.10.0` | `box=false`: taken for a first install; no `kit` line: no kit folder found, or the memory step failed |
 | 3 | `kit-box gone=guide saved=true`, `guide pane=true`; no `kit box=true` after it | `pane=false`: the guide ran in the chat instead (note, not a fail); `saved=false`: the box was never drawn |
 | network | `update-check ok=true waiting=false team=3.1.9 band=0.10.0` | `ok=false`: this network blocks GitHub (fail: the Update button cannot work here) |
-| 4 | `handoff by=command` (or `by=skill`), `notes-write here=true`, `turn-end handoffRun=true closingLine=true`, `offer notesSaved=true`; `HANDOFF.md` in this folder saved after the noted time | `closingLine=false`: the 🛑 line was dropped; `notesSaved=false`: the row did not see the notes saved; no `handoff` line: the row did not see the handoff |
+| 4 | `handoff by=command` (or `by=skill`), `notes-write here=true`, `turn-end handoffRun=true closingLine=true`, `offer notesSaved=true`; `HANDOFF.md` in this folder saved after the noted time | any `closingLine=false` in the block: that handoff's 🛑 line was dropped (fail); `notesSaved=false`: the row did not see the notes saved; no `handoff` line: the row did not see the handoff |
 | 5 | `box press=stay` | the reply starting is the person's to see |
 | 6 | `handoff by=button ran=true`, a second `offer notesSaved=true`, then `box gone=next-message` | |
 | 7 | `box press=new-chat`, `new-chat way=clear`, then a `start` line | `way=box` or `way=told`: the app refused, the row said what to do (note, not a fail) |
@@ -74,7 +76,7 @@ file. Those other chats are the thing being tested.
 Then make the row believe a newer kit is out:
 
 ```powershell
-$f = "$HOME\.claude\state\dhv-band-kit.json"; $j = Get-Content $f -Raw | ConvertFrom-Json; $j | Add-Member -NotePropertyName remote -NotePropertyValue ([pscustomobject]@{ team = '9.9.9'; band = '9.9.9' }) -Force; $j | Add-Member -NotePropertyName checkedAt -NotePropertyValue ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) -Force; [IO.File]::WriteAllText($f, ($j | ConvertTo-Json))
+$f = "$env:USERPROFILE\.claude\state\dhv-band-kit.json"; $j = Get-Content $f -Raw | ConvertFrom-Json; $j | Add-Member -NotePropertyName remote -NotePropertyValue ([pscustomobject]@{ team = '9.9.9'; band = '9.9.9' }) -Force; $j | Add-Member -NotePropertyName checkedAt -NotePropertyValue ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) -Force; [IO.File]::WriteAllText($f, ($j | ConvertTo-Json))
 ```
 
 Note the time and print block 2, then "send `check`".
@@ -93,7 +95,7 @@ Note the time and print block 2, then "send `check`".
 Then take the newer kit back, so the next chat asks GitHub again:
 
 ```powershell
-$f = "$HOME\.claude\state\dhv-band-kit.json"; $j = Get-Content $f -Raw | ConvertFrom-Json; $j.PSObject.Properties.Remove('remote'); $j.PSObject.Properties.Remove('checkedAt'); [IO.File]::WriteAllText($f, ($j | ConvertTo-Json))
+$f = "$env:USERPROFILE\.claude\state\dhv-band-kit.json"; $j = Get-Content $f -Raw | ConvertFrom-Json; $j.PSObject.Properties.Remove('remote'); $j.PSObject.Properties.Remove('checkedAt'); [IO.File]::WriteAllText($f, ($j | ConvertTo-Json))
 ```
 
 Note the time and print block 3, then "send `done`".
