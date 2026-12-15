@@ -55,7 +55,7 @@ and no administrator rights are needed. The install runs **outside the chat**, i
 2. Paste this line into the window and press Enter:
 
    ```powershell
-   irm https://raw.githubusercontent.com/DHV-med/claude-starter-kit/main/install.ps1 | iex
+   irm https://raw.githubusercontent.com/DHV-med/claude-starter-kit-test/main/install.ps1 | iex
    ```
 
    It downloads the kit as a zip into your user folder, adds it to Claude Code, installs Python for your

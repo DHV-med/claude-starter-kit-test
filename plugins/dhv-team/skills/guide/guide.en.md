@@ -26,6 +26,7 @@
 - Reminds Claude to look for what already exists before building something new.
 - In a folder that already uses git: saves each file Claude edits, on your computer only, so a bad edit can be undone.
 - Shows a row above the prompt: how long Claude still remembers the chat cheaply, and how full the chat is. On the company's monthly-budget set-up it also shows what the chat has cost so far, in dollars (an estimate).
+- After an update, the first chat offers this guide. When a newer kit is out, an Update kit button appears in the row.
 - Saves a short note about you when you run `/start`, and touches nothing else of yours.
 - The company's Claude admin can see how much you use and nothing else.
 

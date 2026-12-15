@@ -11,15 +11,33 @@
 // chat on a colleague's PC stayed stuck as working (14.12); the save-notes button never changes,
 // 9. a short trace of the handoff steps in ~/.claude/state/dhv-band-trace.log (names and yes/no only).
 // 10. the DHVmed logo opens the row (Dan's pick, 14.12).
+// 11. the first chat after a kit update: a framed box under the row with the version and a
+// Guide button (the guide opens beside the chat; /guide where no pane can open). Once a day
+// the row asks GitHub for the kit's versions; only when a newer kit is out does an Update kit
+// button appear, which puts the guide's install message in the box (Dan, 15.12).
 // Every reader fails soft: an error leaves the row empty, never the chat broken.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionRateLimit, Timer } from 'claude-code'
 
 import type { Lang, Reply, Warm } from '../types'
+import type { KitMemory, KitVersions } from './logic'
 import {
+  CHECK_DELAY_MS,
   COLD_TAIL_BYTES,
   COLD_WORDS,
+  KIT_WORDS,
   MINUTE,
+  installMessage,
+  isCheckDue,
+  isUpdateWaiting,
+  kitKey,
+  manifestUrl,
+  parseKitMemory,
+  repoFromInstaller,
+  rtlLine,
+  teamVersionOf,
+  updatedVerdict,
+  versionFromManifest,
   NEW_CHAT_DELAY_MS,
   NEW_CHAT_WORDS,
   ROW_VERSION,
@@ -77,6 +95,13 @@ const isOffering = atom({ plugin: 'dhv-band', key: 'isOffering' } as const, fals
 const warm = atom({ plugin: 'dhv-band', key: 'warm' } as const, WARM_OFF as Warm, {
   shape: 'warm-1',
 })
+// the after-update box (the version it names), the Update kit button, and the guide pane's text
+const updated = atom({ plugin: 'dhv-band', key: 'updated' } as const, null as string | null)
+const updateWaiting = atom({ plugin: 'dhv-band', key: 'isUpdateWaiting' } as const, false)
+const guideText = atom({ plugin: 'dhv-band', key: 'guide' } as const, null as string | null)
+
+/** The pane the guide opens in, beside the chat. */
+const GUIDE_PANE = 'dhv-kit-guide'
 
 // Who counts as the person sending a message (keep-warm stops then).
 const PERSON = new Set(['composer', 'bridge', 'sdk', 'slack-ping'])
@@ -113,6 +138,12 @@ const mod = {
   offerTimer: undefined as Timer | undefined,
   // trace lines are written one after another, never two at once
   traceChain: Promise.resolve() as Promise<void>,
+  // the kit folder this row came from (its repo or ~/.claude/dhv-kit), and the repository its installer names
+  kitRoot: null as string | null,
+  kitRepo: null as string | null,
+  checkTimer: undefined as Timer | undefined,
+  // the after-update box reached a screen (set while drawing; a drawing may not write state)
+  isKitBoxDrawn: false,
 }
 
 async function loadLanguage($: $): Promise<void> {
@@ -446,6 +477,187 @@ async function switchWarmOff($: $): Promise<void> {
   if (state.isOn) await update($, warm, () => WARM_OFF)
 }
 
+/**
+ * The kit folder this row came from: its own repo when loaded from there (a test,
+ * --plugin-dir), else the copy the installer keeps in ~/.claude/dhv-kit; null elsewhere.
+ */
+async function findKitRoot($: $): Promise<string | null> {
+  const up = parentDir($.plugin.root)
+  const repo = up === null ? null : parentDir(up)
+  const home = await homeDir($)
+  for (const c of [repo, home === undefined ? null : `${home}/.claude/dhv-kit`]) {
+    if (c === null) continue
+    const root = c.replace(/[\\/]+$/, '')
+    if (await $.fs.exists(`${root}/.claude-plugin/marketplace.json`)) return root
+  }
+  return null
+}
+
+/** The version in a manifest file, or null when it is missing or not one. */
+async function readVersionAt($: $, path: string): Promise<string | null> {
+  if (!(await $.fs.exists(path))) return null
+  return versionFromManifest(await $.fs.read(path))
+}
+
+/** The kit's two versions in a kit folder; null when either cannot be read. */
+async function readKitVersions($: $, root: string): Promise<KitVersions | null> {
+  const team = await readVersionAt($, `${root}/plugins/dhv-team/.claude-plugin/plugin.json`)
+  const band = await readVersionAt($, `${root}/plugins/dhv-band/.claude-plugin/plugin.json`)
+  return team === null || band === null ? null : { team, band }
+}
+
+async function kitMemoryPath($: $): Promise<string | null> {
+  const home = await homeDir($)
+  return home === undefined ? null : `${home}/.claude/state/dhv-band-kit.json`
+}
+
+async function readKitMemory($: $): Promise<KitMemory> {
+  const path = await kitMemoryPath($)
+  if (path === null || !(await $.fs.exists(path))) return {}
+  return parseKitMemory(await $.fs.read(path))
+}
+
+/** Saves the kit memory; false when it could not be saved. */
+async function writeKitMemory($: $, memory: KitMemory): Promise<boolean> {
+  const path = await kitMemoryPath($)
+  if (path === null) return false
+  try {
+    await $.fs.write(path, JSON.stringify(memory, null, 2) + '\n')
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * At a chat's start: the after-update box once per update, and the Update kit button
+ * from GitHub's last answer; GitHub itself is asked a few seconds later, once a day.
+ * A first install is remembered at once; an update's box is saved as seen only once
+ * it was drawn and then pressed, cleared or followed by a message (markKitBoxSeen),
+ * so a chat with no screen (a headless run) cannot use it up.
+ */
+async function kitAtStart($: $): Promise<void> {
+  mod.kitRoot = await findKitRoot($)
+  if (mod.kitRoot === null) return
+  const installer = `${mod.kitRoot}/install.ps1`
+  mod.kitRepo = (await $.fs.exists(installer)) ? repoFromInstaller(await $.fs.read(installer)) : null
+  const local = await readKitVersions($, mod.kitRoot)
+  if (local === null) return
+  const memory = await readKitMemory($)
+  const verdict = updatedVerdict(memory.seen, local, ROW_VERSION, await read($, needsStart))
+  if (verdict === 'remember') await writeKitMemory($, { ...memory, seen: kitKey(local) })
+  if (verdict === 'show') {
+    mod.isKitBoxDrawn = false
+    await update($, updated, () => kitKey(local))
+  }
+  if (verdict !== 'none') await trace($, 'kit', { box: verdict === 'show', team: local.team, band: local.band })
+  await update($, updateWaiting, () => isUpdateWaiting(memory.remote, local, ROW_VERSION))
+  if (mod.kitRepo !== null && isCheckDue(memory, await $.clock.now())) {
+    mod.checkTimer?.cancel()
+    mod.checkTimer = $.clock.after(CHECK_DELAY_MS, () => {
+      void checkForUpdate($).catch(() => undefined)
+    })
+  }
+}
+
+/**
+ * The after-update box leaves: a press, the next message or a fresh chat. Saved as seen
+ * only when it was drawn; one never drawn (no screen, the row hidden) shows next chat.
+ */
+async function markKitBoxSeen($: $, how: string): Promise<void> {
+  const key = await read($, updated)
+  if (key === null) return
+  await update($, updated, () => null)
+  const isSaved = mod.isKitBoxDrawn && (await writeKitMemory($, { ...(await readKitMemory($)), seen: key }))
+  await trace($, 'kit-box', { gone: how, saved: isSaved })
+}
+
+/** A version from GitHub, or null on any failure (no network, a company block, a bad answer). */
+async function fetchVersion($: $, url: string): Promise<string | null> {
+  try {
+    const r = await $.http.fetch(url, { timeoutMs: 15_000 })
+    return r.ok ? versionFromManifest(r.text) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Asks GitHub for the kit's versions. A failed check changes nothing and is asked again
+ * at the next chat; the trace tells a PC that cannot reach GitHub from an up-to-date one.
+ */
+async function checkForUpdate($: $): Promise<void> {
+  if (mod.kitRoot === null || mod.kitRepo === null) return
+  const team = await fetchVersion($, manifestUrl(mod.kitRepo, 'dhv-team'))
+  const band = await fetchVersion($, manifestUrl(mod.kitRepo, 'dhv-band'))
+  if (team === null || band === null) {
+    await trace($, 'update-check', { ok: false })
+    return
+  }
+  const remote = { team, band }
+  await writeKitMemory($, { ...(await readKitMemory($)), checkedAt: await $.clock.now(), remote })
+  const local = await readKitVersions($, mod.kitRoot)
+  const waiting = local !== null && isUpdateWaiting(remote, local, ROW_VERSION)
+  await update($, updateWaiting, () => waiting)
+  await trace($, 'update-check', { ok: true, waiting, team, band })
+}
+
+/** After a turn: once the kit on disk changed (Claude ran the installer), the button goes. */
+async function refreshUpdateButton($: $): Promise<void> {
+  if (mod.kitRoot === null || !(await read($, updateWaiting))) return
+  const local = await readKitVersions($, mod.kitRoot)
+  const waiting = local !== null && isUpdateWaiting((await readKitMemory($)).remote, local, ROW_VERSION)
+  if (!waiting) await update($, updateWaiting, () => false)
+}
+
+/**
+ * Update kit: the guide's install message goes into an empty prompt box, for Enter.
+ * A draft there is never replaced; where no box takes it, a line shows the message.
+ */
+async function fillInstallMessage($: $, language: Lang): Promise<void> {
+  if (mod.kitRepo === null) return
+  const w = KIT_WORDS[language]
+  const text = installMessage(language, mod.kitRepo)
+  let isFilled = false
+  try {
+    const box = await $.prompt.read()
+    if (box.text.trim() !== '') {
+      $.ui.toast(rtlLine(language, w.emptyBox))
+      await trace($, 'update', { filled: false, draft: true })
+      return
+    }
+    const r = await $.prompt.fill({ text, mode: 'replace' })
+    // unanswered: it may have landed, so no second copy (the type names no reason once filled, hence the cast)
+    isFilled = r.isFilled || (r as { reason?: string }).reason === 'unanswered'
+  } catch {
+    isFilled = false
+  }
+  if (!isFilled) $.ui.toast(rtlLine(language, w.sendThis + text))
+  await trace($, 'update', { filled: isFilled })
+}
+
+/**
+ * Guide: the guide's own file, beside the chat, at no cost to the usage limit; where no
+ * pane opens (or the file is missing), /guide shows it in the chat instead.
+ */
+async function openGuide($: $, language: Lang): Promise<void> {
+  const w = KIT_WORDS[language]
+  let isOpen = false
+  try {
+    const path = mod.kitRoot === null ? null : `${mod.kitRoot}/plugins/dhv-team/skills/guide/guide.${language}.md`
+    if (path !== null && (await $.fs.exists(path))) {
+      const text = await $.fs.read(path)
+      await update($, guideText, () => text)
+      isOpen = (await $.ui.open({ id: GUIDE_PANE, title: w.guideTitle, closeOnEscape: true })).isPlaced
+      if (!isOpen) await $.ui.close({ id: GUIDE_PANE }).catch(() => undefined)
+    }
+  } catch {
+    isOpen = false
+  }
+  await trace($, 'guide', { pane: isOpen })
+  if (!isOpen) await runCommand($, 'guide', w.noGuide)
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     try {
@@ -473,6 +685,8 @@ export const register: Register = on => {
     })
     // which row is loaded: the first thing to read when a second-PC run shows nothing
     await trace($, 'start', { version: ROW_VERSION, surface: e.surface })
+    // the after-update box and the Update kit button: a few small files (GitHub is asked later, on a timer)
+    await kitAtStart($).catch(() => undefined)
 
     return next(e)
   })
@@ -495,6 +709,7 @@ export const register: Register = on => {
         mod.isHandoffRun = false
         mod.isNotesWrittenHere = false
         await update($, isOffering, () => false)
+        await markKitBoxSeen($, 'new-chat')
       } catch {
         // nothing to undo
       }
@@ -526,6 +741,7 @@ export const register: Register = on => {
         await update($, isOffering, () => false)
         await trace($, 'box', { gone: 'next-message' })
       }
+      await markKitBoxSeen($, 'next-message')
       mod.turnStartedAt = await $.clock.now().catch(() => 0)
       mod.isNotesWrittenHere = false
     }
@@ -572,6 +788,8 @@ export const register: Register = on => {
       mod.isWorking = false
       // /start may have just saved a language or finished a stage
       await loadLanguage($)
+      // Claude may have just run the installer: the Update kit button goes
+      await refreshUpdateButton($).catch(() => undefined)
       // The lifetime is learned from the first step on; if the log had no usage
       // line yet, the next turn gets three fresh tries (before 0.4.0 it began here).
       if ((await read($, ttl)) === null) mod.ttlTries = 0
@@ -663,7 +881,11 @@ export const register: Register = on => {
     const last = await read($, reply)
     const fill = await read($, percent)
     const offerStart = await read($, needsStart)
-    if (last === null && fill === null && !offerStart) return next(e)
+    const updatedKey = await read($, updated)
+    const waiting = await read($, updateWaiting)
+    if (last === null && fill === null && !offerStart && updatedKey === null && !waiting) return next(e)
+    // the box reaches a screen: from now on its leaving counts as seen (a module flag: drawing writes no state)
+    if (updatedKey !== null) mod.isKitBoxDrawn = true
 
     const words = WORDS[language]
     const now = Math.max(await read($, nowAtom), last?.at ?? 0)
@@ -678,6 +900,7 @@ export const register: Register = on => {
     const used = await read($, budget)
     const offering = await read($, isOffering)
     const box = NEW_CHAT_WORDS[language]
+    const kit = KIT_WORDS[language]
     // Hebrew reads right to left: the box's words at the right edge, its buttons at the left
     const flow = language === 'he' ? 'row-reverse' : 'row'
     const { Box, Button, Image, Text } = $.ui.resolve(e)
@@ -777,6 +1000,18 @@ export const register: Register = on => {
             await trace($, 'handoff', { by: 'button', ran: isRun })
           }}
         />
+        {waiting && (
+          // at the row's end, only while GitHub has a newer kit (the sample Dan answered, 15.12):
+          // the message goes into the box and the person sends it
+          <Button
+            key="kit-update"
+            label={kit.update}
+            onPress={async () => {
+              await switchWarmOff($)
+              await fillInstallMessage($, language)
+            }}
+          />
+        )}
       </Box>
       {offering && (
         // full width, a thin frame: the words with an arrow at the reader's start, the
@@ -809,6 +1044,45 @@ export const register: Register = on => {
           </Box>
         </Box>
       )}
+      {updatedKey !== null && (
+        // the first chat after an update, drawn like the new-chat box (the look Dan chose, 14.12)
+        <Box flexGrow={1} flexDirection={flow} justifyContent="space-between" alignItems="center" borderStyle="round" paddingX="md" paddingY="sm" gap={2}>
+          <Box flexDirection={flow} alignItems="center" gap={2}>
+            <Text dir={dir}>{kit.updated(teamVersionOf(updatedKey))}</Text>
+            <Text dir="ltr">{kit.arrow}</Text>
+          </Box>
+          <Box flexDirection={flow} gap={1}>
+            <Button
+              key="kit-guide"
+              label={kit.guide}
+              variant="primary"
+              onPress={async () => {
+                await markKitBoxSeen($, 'guide')
+                await openGuide($, language)
+              }}
+            />
+            <Button
+              key="kit-close"
+              label={kit.close}
+              onPress={async () => {
+                await markKitBoxSeen($, 'close')
+              }}
+            />
+          </Box>
+        </Box>
+      )}
+      </Box>
+    )
+  })
+
+  // the guide, beside the chat: the guide's own file as written (the /guide skill's rule)
+  on('ui.render', { component: 'Pane', requestId: GUIDE_PANE }, async ($, e) => {
+    const { Box, Markdown, Text } = $.ui.resolve(e)
+    const text = await read($, guideText)
+
+    return (
+      <Box flexDirection="column" paddingX="md">
+        {text === null ? <Text> </Text> : <Markdown key="guide" text={text} />}
       </Box>
     )
   })

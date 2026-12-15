@@ -3,6 +3,20 @@ import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import {
+  CHECK_DELAY_MS,
+  CHECK_EVERY_MS,
+  KIT_WORDS,
+  compareVersions,
+  installMessage,
+  isCheckDue,
+  isNewerKit,
+  isUpdateWaiting,
+  kitKey,
+  parseKitMemory,
+  repoFromInstaller,
+  rtlLine,
+  updatedVerdict,
+  versionFromManifest,
   COLD_WORDS,
   MINUTE,
   NEW_CHAT_DELAY_MS,
@@ -134,8 +148,9 @@ async function boot($: Engine, on: On, w: World) {
   on('session.cwd', () => ({ value: '/home/someone/work/proj' }))
   // the engine hands hooks absolute paths of its own platform: compare them as /a/b
   const norm = (p: string) => p.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')
-  // the row's trace file reads back what the row wrote, so its lines add up
-  const isTrace = (p: string) => p.endsWith('dhv-band-trace.log') && w.writes !== undefined
+  // the row's trace file and kit memory read back what the row wrote, so its lines add up
+  const isTrace = (p: string) =>
+    (p.endsWith('dhv-band-trace.log') || p.endsWith('dhv-band-kit.json')) && w.writes !== undefined
   on('fs.exists', (_, e) => ({
     value: e.path.endsWith('dhv-kit.json')
       ? w.settings !== undefined
@@ -1191,4 +1206,353 @@ test('the trace names the row version and each handoff step, never what was writ
   expect(world.writes?.[TRACE] ?? '').toContain('box press=stay')
   expect(log).not.toContain('Secret')
   expect(log).not.toContain('Saved.')
+})
+
+// ---- the kit's own updates: the after-update box and the Update kit button (row 0.10.0) ----
+
+const KIT = '/home/someone/.claude/dhv-kit'
+const KIT_MEMORY = '/home/someone/.claude/state/dhv-band-kit.json'
+const INSTALLER_LINE = "    $zipUrl = 'https://github.com/DHV-med/claude-starter-kit/archive/refs/heads/main.zip'"
+const TEAM_URL = 'https://raw.githubusercontent.com/DHV-med/claude-starter-kit/main/plugins/dhv-team/.claude-plugin/plugin.json'
+const BAND_URL = 'https://raw.githubusercontent.com/DHV-med/claude-starter-kit/main/plugins/dhv-band/.claude-plugin/plugin.json'
+/** What an earlier kit (before this row) leaves as seen. */
+const OLD_SEEN = '3.1.8+0.8.1'
+
+const GUIDE = {
+  plugin: 'dhv-band',
+  component: 'Pane',
+  requestId: 'dhv-kit-guide',
+  props: {
+    title: 'מדריך הערכה',
+    isFocused: false,
+    bodyColumns: 60,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 30 },
+    view: {},
+  },
+} as const
+
+/** The installed kit folder as the installer leaves it in ~/.claude/dhv-kit. */
+function kitFiles(team: string, band: string) {
+  return {
+    [`${KIT}/.claude-plugin/marketplace.json`]: { text: '{}' },
+    [`${KIT}/plugins/dhv-team/.claude-plugin/plugin.json`]: { text: JSON.stringify({ name: 'dhv-team', version: team }) },
+    [`${KIT}/plugins/dhv-band/.claude-plugin/plugin.json`]: { text: JSON.stringify({ name: 'dhv-band', version: band }) },
+    [`${KIT}/install.ps1`]: { text: INSTALLER_LINE },
+    [`${KIT}/plugins/dhv-team/skills/guide/guide.he.md`]: { text: '# מדריך קצר' },
+    [`${KIT}/plugins/dhv-team/skills/guide/guide.en.md`]: { text: '# A short guide' },
+  }
+}
+
+type KitOpts = {
+  team?: string
+  band?: string
+  /** What GitHub answers; 'down' = no answer (a company block, no network). */
+  remote?: { team: string; band: string } | 'down'
+  /** The row's kit memory from before this chat. */
+  memory?: object
+  /** dhv-kit.json; null = no file (the person never ran /start). */
+  settings?: string | null
+  draft?: string
+  /** false: the surface cannot open the guide pane. */
+  paneOpens?: boolean
+}
+
+/** The engine beneath the kit check: what was fetched, opened, filled, run and toasted. */
+function kitWorld(on: On, o: KitOpts = {}) {
+  const seen = {
+    fetched: [] as string[],
+    opened: [] as string[],
+    closed: [] as string[],
+    filled: [] as string[],
+    toasts: [] as string[],
+    ran: [] as string[],
+    draft: o.draft ?? '',
+  }
+  on('http.fetch', (_, e) => {
+    seen.fetched.push(e.url)
+    const r = o.remote
+    if (r === undefined || r === 'down') return { value: { status: 503, ok: false, headers: {}, text: '' } }
+    const version = e.url.includes('/dhv-team/') ? r.team : r.band
+    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ version }) } }
+  })
+  on('ui.open', (_, e) => {
+    seen.opened.push(e.id)
+    return { value: o.paneOpens === false ? { isPlaced: false, reason: 'no-surface' } : { isPlaced: true } } as never
+  })
+  on('ui.close', (_, e) => {
+    seen.closed.push(e.id)
+    return { value: undefined }
+  })
+  on('ui.toast', (_, e) => {
+    seen.toasts.push(e.text ?? '')
+    return { value: undefined }
+  })
+  on('prompt.read', () => ({ value: { text: seen.draft, cursor: seen.draft.length } }) as never)
+  on('prompt.fill', (_, e) => {
+    seen.filled.push(e.text)
+    return { isFilled: true } as never
+  })
+  on('command.run', (_, e) => {
+    seen.ran.push(e.command)
+    return { text: '' }
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('session.end', () => ({ sessionId: 's' }) as never)
+  const world: World = {
+    settings: o.settings === null ? undefined : (o.settings ?? '{"language":"he","tour":{"done":["work"]}}'),
+    files: kitFiles(o.team ?? '3.1.9', o.band ?? ROW_VERSION),
+    writes: o.memory === undefined ? {} : { [KIT_MEMORY]: JSON.stringify(o.memory) },
+    commands: ['handoff', 'qa', 'bulletproof', 'guide'],
+  }
+
+  return { seen, world }
+}
+
+/** The after-update box and the Update kit button, as drawn. */
+async function kitRow($: Engine, surface: string = 'desktop') {
+  const ui = await $.ui.mount({ ...BAND, surface } as never)
+  const guide = await ui.find({ type: 'Button', key: 'kit-guide' })
+  const close = await ui.find({ type: 'Button', key: 'kit-close' })
+  const upd = await ui.find({ type: 'Button', key: 'kit-update' })
+  const text = await allText(ui)
+  await ui.unmount()
+  return { isBox: guide !== undefined, guide: guide?.text, close: close?.text, update: upd?.text, text }
+}
+
+async function pressKit($: Engine, key: 'kit-guide' | 'kit-close' | 'kit-update') {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key })
+  await ui.unmount()
+}
+
+function kitMemory(world: World) {
+  return JSON.parse(world.writes?.[KIT_MEMORY] ?? '{}') as Record<string, unknown>
+}
+
+test('kit versions compare as numbers, and either part newer is an update', () => {
+  expect(compareVersions('0.10.0', '0.9.1')).toBe(1)
+  expect(compareVersions('3.1.8', '3.1.8')).toBe(0)
+  expect(compareVersions('3.1', '3.1.0')).toBe(0)
+  expect(isNewerKit({ team: '3.1.8', band: '0.10.1' }, { team: '3.1.8', band: '0.10.0' })).toBe(true)
+  expect(isNewerKit({ team: '3.1.8', band: '0.9.9' }, { team: '3.1.8', band: '0.10.0' })).toBe(false)
+  expect(versionFromManifest('﻿{"version":"3.1.9"}')).toBe('3.1.9')
+  expect(versionFromManifest('{"version":"latest"}')).toBe(null)
+  expect(versionFromManifest('<html>404</html>')).toBe(null)
+})
+
+test("the repository comes from the kit's own installer: the test repo on a test PC", () => {
+  expect(repoFromInstaller(INSTALLER_LINE)).toBe('DHV-med/claude-starter-kit')
+  expect(repoFromInstaller(INSTALLER_LINE.replace('starter-kit/', 'starter-kit-test/'))).toBe('DHV-med/claude-starter-kit-test')
+  expect(repoFromInstaller('nothing here')).toBe(null)
+})
+
+test("the update message is the guide's install message, word for word", () => {
+  const url = 'https://raw.githubusercontent.com/DHV-med/claude-starter-kit/main/install.ps1'
+  expect(installMessage('he', 'DHV-med/claude-starter-kit')).toBe(`תתקין לי את ערכת הצוות של DHV. קובץ ההתקנה:\n${url}`)
+  expect(installMessage('en', 'DHV-med/claude-starter-kit')).toBe(`Install the DHV team kit for me. The install file:\n${url}`)
+  expect(rtlLine('he', 'א')).toBe('⁧א⁩')
+  expect(rtlLine('en', 'a')).toBe('a')
+})
+
+test('when the after-update box shows', () => {
+  const v = { team: '3.1.9', band: ROW_VERSION }
+  expect(updatedVerdict(undefined, v, ROW_VERSION, true)).toBe('remember') // a first install: the tour comes first
+  expect(updatedVerdict(undefined, v, ROW_VERSION, false)).toBe('show') // an earlier kit, before this row
+  expect(updatedVerdict(OLD_SEEN, v, ROW_VERSION, false)).toBe('show')
+  expect(updatedVerdict(OLD_SEEN, v, ROW_VERSION, true)).toBe('show') // updated before finishing /start
+  expect(updatedVerdict(kitKey(v), v, ROW_VERSION, false)).toBe('none')
+  expect(updatedVerdict(OLD_SEEN, { team: '3.1.9', band: '9.9.9' }, ROW_VERSION, false)).toBe('none') // not restarted yet
+})
+
+test('when the Update kit button shows, and the daily check', () => {
+  const v = { team: '3.1.9', band: ROW_VERSION }
+  expect(isUpdateWaiting(undefined, v, ROW_VERSION)).toBe(false)
+  expect(isUpdateWaiting({ team: '3.2.0', band: ROW_VERSION }, v, ROW_VERSION)).toBe(true)
+  expect(isUpdateWaiting(v, v, ROW_VERSION)).toBe(false)
+  expect(isUpdateWaiting({ team: '3.2.0', band: ROW_VERSION }, { team: '3.2.0', band: '9.9.9' }, ROW_VERSION)).toBe(false)
+  expect(isCheckDue({}, T0)).toBe(true)
+  expect(isCheckDue({ checkedAt: T0 }, T0 + CHECK_EVERY_MS - 1)).toBe(false)
+  expect(isCheckDue({ checkedAt: T0 }, T0 + CHECK_EVERY_MS)).toBe(true)
+  expect(parseKitMemory('not json')).toEqual({})
+  expect(parseKitMemory('{"seen":"a","checkedAt":5,"remote":{"team":"1","band":"2"},"x":1}')).toEqual({
+    seen: 'a',
+    checkedAt: 5,
+    remote: { team: '1', band: '2' },
+  })
+})
+
+test('the first chat after an update shows the box, in Hebrew, once', async ($, on) => {
+  const { seen, world } = kitWorld(on, { memory: { seen: OLD_SEEN } })
+  await boot($, on, world)
+  const row = await kitRow($)
+  expect(row.isBox).toBe(true)
+  expect(row.text).toContain(KIT_WORDS.he.updated('3.1.9'))
+  expect(row.text).toContain('←')
+  expect([row.guide, row.close]).toEqual(['המדריך', 'סגירה'])
+  expect(kitMemory(world).seen).toBe(OLD_SEEN) // not seen until it leaves the screen
+  await $.turn.start({ text: 'x', turnId: 't1' })
+  expect(kitMemory(world).seen).toBe(`3.1.9+${ROW_VERSION}`)
+  // the next chat: already seen
+  await $.session.end({ reason: 'clear' } as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await kitRow($)).isBox).toBe(false)
+  expect(seen.toasts).toEqual([])
+})
+
+test('in English the after-update box speaks English, its arrow pointing right', async ($, on) => {
+  const { world } = kitWorld(on, { memory: { seen: OLD_SEEN }, settings: '{"language":"en","tour":{"done":["work"]}}' })
+  await boot($, on, world)
+  const row = await kitRow($)
+  expect(row.text).toContain('The kit was updated to version 3.1.9.')
+  expect(row.text).toContain('→')
+  expect([row.guide, row.close]).toEqual(['Guide', 'Close'])
+})
+
+test('a chat with no screen does not use the box up: the next chat shows it', async ($, on) => {
+  const { world } = kitWorld(on, { memory: { seen: OLD_SEEN } })
+  await boot($, on, world)
+  // nothing drew the row (a headless run), then the chat ended
+  await $.session.end({ reason: 'clear' } as never)
+  expect(kitMemory(world).seen).toBe(OLD_SEEN)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await kitRow($)).isBox).toBe(true)
+})
+
+test('an earlier kit with no memory of this row still gets the box', async ($, on) => {
+  const { world } = kitWorld(on)
+  await boot($, on, world)
+  expect((await kitRow($)).isBox).toBe(true)
+})
+
+test('a first install shows no box: the Start button and the tour come first', async ($, on) => {
+  const { world } = kitWorld(on, { settings: null })
+  await boot($, on, world)
+  const row = await kitRow($)
+  expect(row.isBox).toBe(false)
+  expect(row.text).toContain('התחלה')
+  expect(kitMemory(world).seen).toBe(`3.1.9+${ROW_VERSION}`)
+})
+
+test('no box while the kit on disk is newer than the row that runs (Claude not restarted yet)', async ($, on) => {
+  const { world } = kitWorld(on, { memory: { seen: OLD_SEEN }, band: '9.9.9' })
+  await boot($, on, world)
+  expect((await kitRow($)).isBox).toBe(false)
+  expect(kitMemory(world).seen).toBe(OLD_SEEN)
+})
+
+test("Guide opens the guide's own file beside the chat, and the box goes", async ($, on) => {
+  const { seen, world } = kitWorld(on, { memory: { seen: OLD_SEEN } })
+  await boot($, on, world)
+  await pressKit($, 'kit-guide')
+  expect(seen.opened).toEqual(['dhv-kit-guide'])
+  expect(seen.ran).toEqual([]) // no /guide turn: the pane costs nothing of the usage limit
+  expect((await kitRow($)).isBox).toBe(false)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...GUIDE, surface })
+    expect((await ui.find({ key: 'guide' }))?.text).toBe('# מדריך קצר')
+    await ui.unmount()
+  }
+})
+
+test('where no pane can open, /guide shows the guide in the chat', async ($, on) => {
+  const { seen, world } = kitWorld(on, { memory: { seen: OLD_SEEN }, paneOpens: false })
+  await boot($, on, world)
+  await pressKit($, 'kit-guide')
+  expect(seen.ran).toEqual(['guide'])
+  expect(seen.closed).toEqual(['dhv-kit-guide'])
+})
+
+test('Close takes the box away; so does the next message', async ($, on) => {
+  const { world } = kitWorld(on, { memory: { seen: OLD_SEEN } })
+  await boot($, on, world)
+  await pressKit($, 'kit-close')
+  expect((await kitRow($)).isBox).toBe(false)
+  expect(world.writes?.[TRACE] ?? '').toContain('kit-box gone=close saved=true')
+  expect(kitMemory(world).seen).toBe(`3.1.9+${ROW_VERSION}`)
+})
+
+test('the box goes when the person sends the next message', async ($, on) => {
+  const { world } = kitWorld(on, { memory: { seen: OLD_SEEN } })
+  await boot($, on, world)
+  await $.turn.start({ text: 'x', turnId: 't1' })
+  expect((await kitRow($)).isBox).toBe(false)
+})
+
+test('the after-update box draws on every surface', async ($, on) => {
+  const { world } = kitWorld(on, { memory: { seen: OLD_SEEN } })
+  await boot($, on, world)
+  for (const surface of SURFACES) expect((await kitRow($, surface)).isBox).toBe(true)
+})
+
+test('a newer kit on GitHub: the Update kit button appears after the check and fills the install message', async ($, on) => {
+  const { seen, world } = kitWorld(on, { memory: { seen: `3.1.9+${ROW_VERSION}` }, remote: { team: '3.2.0', band: ROW_VERSION } })
+  const { clock } = await boot($, on, world)
+  expect((await kitRow($)).update).toBe(undefined)
+  expect(seen.fetched).toEqual([]) // never on the start path
+  await clock.advance(CHECK_DELAY_MS + 100)
+  expect(seen.fetched).toEqual([TEAM_URL, BAND_URL])
+  expect((await kitRow($)).update).toBe('עדכון ערכה')
+  await pressKit($, 'kit-update')
+  expect(seen.filled).toEqual([installMessage('he', 'DHV-med/claude-starter-kit')])
+  expect(seen.toasts).toEqual([])
+  expect(world.writes?.[TRACE] ?? '').toContain('update-check ok=true waiting=true team=3.2.0')
+  expect(kitMemory(world).remote).toEqual({ team: '3.2.0', band: ROW_VERSION })
+})
+
+test('up to date: no button; GitHub unreachable: no button either, and the trace tells them apart', async ($, on) => {
+  const { world } = kitWorld(on, { memory: { seen: `3.1.9+${ROW_VERSION}` }, remote: { team: '3.1.9', band: ROW_VERSION } })
+  const { clock } = await boot($, on, world)
+  await clock.advance(CHECK_DELAY_MS + 100)
+  expect((await kitRow($)).update).toBe(undefined)
+  expect(world.writes?.[TRACE] ?? '').toContain('update-check ok=true waiting=false')
+})
+
+test('GitHub unreachable: no button, nothing remembered, asked again next chat', async ($, on) => {
+  const { world } = kitWorld(on, { memory: { seen: `3.1.9+${ROW_VERSION}` }, remote: 'down' })
+  const { clock } = await boot($, on, world)
+  await clock.advance(CHECK_DELAY_MS + 100)
+  expect((await kitRow($)).update).toBe(undefined)
+  expect(world.writes?.[TRACE] ?? '').toContain('update-check ok=false')
+  expect(kitMemory(world).checkedAt).toBe(undefined)
+})
+
+test("GitHub is asked once a day; the day's answer shows the button at once", async ($, on) => {
+  const memory = { seen: `3.1.9+${ROW_VERSION}`, checkedAt: T0 - MINUTE, remote: { team: '3.2.0', band: ROW_VERSION } }
+  const { seen, world } = kitWorld(on, { memory, remote: { team: '3.2.0', band: ROW_VERSION } })
+  const { clock } = await boot($, on, world)
+  expect((await kitRow($)).update).toBe('עדכון ערכה')
+  await clock.advance(CHECK_DELAY_MS + 100)
+  expect(seen.fetched).toEqual([])
+})
+
+test('a draft in the box is never replaced: a line says to empty it', async ($, on) => {
+  const memory = { seen: `3.1.9+${ROW_VERSION}`, checkedAt: T0, remote: { team: '3.2.0', band: ROW_VERSION } }
+  const { seen, world } = kitWorld(on, { memory, draft: 'half a sentence' })
+  await boot($, on, world)
+  await pressKit($, 'kit-update')
+  expect(seen.filled).toEqual([])
+  expect(seen.toasts).toEqual([rtlLine('he', KIT_WORDS.he.emptyBox)])
+})
+
+test('once Claude has run the installer, the button goes after the turn', async ($, on) => {
+  const memory = { seen: `3.1.9+${ROW_VERSION}`, checkedAt: T0, remote: { team: '3.2.0', band: ROW_VERSION } }
+  const { world } = kitWorld(on, { memory })
+  await boot($, on, world)
+  expect((await kitRow($)).update).toBe('עדכון ערכה')
+  // the installer swapped the kit folder: a newer row waits for Claude to restart
+  world.files = kitFiles('3.2.0', '9.9.9')
+  await $.turn.start({ text: 'x', turnId: 't1' })
+  await $.turn.complete({ turnId: 't1', answer: 'Installed.', durationMs: 1, isAborted: false, reason: 'answer' })
+  expect((await kitRow($)).update).toBe(undefined)
+})
+
+test('no kit folder (a personal setup): no box, no button, nothing asked', async ($, on) => {
+  const { seen, world } = kitWorld(on, { memory: { seen: OLD_SEEN }, remote: { team: '9.0.0', band: '9.0.0' } })
+  world.files = {}
+  const { clock } = await boot($, on, world)
+  await clock.advance(CHECK_DELAY_MS + 100)
+  const row = await kitRow($)
+  expect([row.isBox, row.update]).toEqual([false, undefined])
+  expect(seen.fetched).toEqual([])
 })

@@ -524,7 +524,175 @@ export function sameFolder(a: string, b: string): boolean {
 }
 
 /** This row's version, written into the trace: bump it with .claude-plugin/plugin.json. */
-export const ROW_VERSION = '0.8.1'
+export const ROW_VERSION = '0.10.0'
+
+// ---- the kit's own updates -------------------------------------------------
+// After an update, the first chat shows a box under the row with the guide (Dan, 15.12:
+// "every time it is updated"); a first install shows none, the Start button and tour own
+// that moment. Once a day the row asks GitHub for the kit's versions, and only when a newer
+// kit is out does an Update kit button appear (Dan, 15.12: the row is full, a button should
+// mean action). Its press puts the guide's install message in the box: colleagues update
+// only by sending Claude that message, which keeps a picked-parts choice too.
+
+/** The kit's two versions: dhv-team's (the number people see) and the row's own. */
+export type KitVersions = { team: string; band: string }
+
+/** What the row remembers about the kit, in ~/.claude/state (a store may not survive a reinstall). */
+export type KitMemory = {
+  /** The versions the after-update box was last shown or remembered for (kitKey). */
+  seen?: string
+  /** When GitHub last answered (ms); asked again a day later. */
+  checkedAt?: number
+  /** The versions GitHub had then. */
+  remote?: KitVersions
+}
+
+export const CHECK_EVERY_MS = 24 * 60 * MINUTE
+/** How long after a chat starts the row asks GitHub: never on the start path itself. */
+export const CHECK_DELAY_MS = 5_000
+
+export const KIT_WORDS = {
+  en: {
+    updated: (v: string) => `The kit was updated to version ${v}. What's in it and how to use it`,
+    // a long arrow, head at the buttons, as in the new-chat box
+    arrow: '────────────→',
+    guide: 'Guide',
+    close: 'Close',
+    guideTitle: 'The kit guide',
+    noGuide: 'The /guide command is not set up on this computer.',
+    update: 'Update kit',
+    emptyBox: 'Empty the prompt box, then press Update kit again.',
+    sendThis: 'To update the kit, send Claude this message: ',
+  },
+  he: {
+    updated: (v: string) => `הערכה עודכנה לגרסה ${v}. מה יש בה ואיך עובדים איתה`,
+    arrow: '←────────────',
+    guide: 'המדריך',
+    close: 'סגירה',
+    guideTitle: 'מדריך הערכה',
+    noGuide: 'הפקודה /guide לא מותקנת במחשב הזה.',
+    update: 'עדכון ערכה',
+    emptyBox: 'רוקנו את תיבת ההקלדה ולחצו שוב על עדכון ערכה.',
+    sendThis: 'כדי לעדכן את הערכה, שלחו ל-Claude את ההודעה הזו: ',
+  },
+} as const
+
+/**
+ * The guide's install message, word for word (ASK_HE / ASK_EN in the project's
+ * docs/tutorial-samples/gen.py, which refuses to build when these differ): that wording passed Auto mode.
+ */
+export const ASK_WORDS = {
+  he: 'תתקין לי את ערכת הצוות של DHV. קובץ ההתקנה:',
+  en: 'Install the DHV team kit for me. The install file:',
+} as const
+
+/** The message the Update kit button puts in the box, for the repository the kit came from. */
+export function installMessage(lang: Lang, repo: string): string {
+  return `${ASK_WORDS[lang]}\n${installUrl(repo)}`
+}
+
+/** The installer's address in a repository ("owner/name"). */
+export function installUrl(repo: string): string {
+  return `https://raw.githubusercontent.com/${repo}/main/install.ps1`
+}
+
+/** Where GitHub keeps a plugin's manifest in that repository. */
+export function manifestUrl(repo: string, plugin: 'dhv-team' | 'dhv-band'): string {
+  return `https://raw.githubusercontent.com/${repo}/main/plugins/${plugin}/.claude-plugin/plugin.json`
+}
+
+/**
+ * The repository the kit was installed from, as its own install.ps1 names it ("owner/name").
+ * The test publish rewrites that file alone, so a test PC asks and updates from the test repo.
+ */
+export function repoFromInstaller(text: string): string | null {
+  const m = /github\.com\/([\w.-]+\/[\w.-]+)\/archive\/refs\/heads\/main\.zip/.exec(text)
+  return m?.[1] ?? null
+}
+
+/** A manifest's version ("3.1.8"), or null when the text is not one. */
+export function versionFromManifest(text: string): string | null {
+  try {
+    const v = (parseSettings(text) as Record<string, unknown> | null)?.version
+    return typeof v === 'string' && /^\d+(\.\d+)*$/.test(v.trim()) ? v.trim() : null
+  } catch {
+    return null
+  }
+}
+
+/** Compares two versions part by part as numbers, so 0.10.0 comes after 0.9.1. */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split('.').map(Number)
+  const pb = b.split('.').map(Number)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0)
+    if (d !== 0) return d < 0 ? -1 : 1
+  }
+  return 0
+}
+
+/** One string for the pair, what the row remembers as seen. */
+export function kitKey(v: KitVersions): string {
+  return `${v.team}+${v.band}`
+}
+
+/** The version people see (dhv-team's) in a kitKey. */
+export function teamVersionOf(key: string): string {
+  return key.split('+')[0] ?? key
+}
+
+/** GitHub has a newer kit: either part newer than what is on this PC. */
+export function isNewerKit(remote: KitVersions, local: KitVersions): boolean {
+  return compareVersions(remote.team, local.team) > 0 || compareVersions(remote.band, local.band) > 0
+}
+
+/**
+ * At a chat's start: show the after-update box, only remember the versions, or nothing.
+ * Nothing while the kit on disk is not the row that is running (installed, Claude not yet
+ * restarted); remember only on a first install (no versions seen and no /start stage done).
+ */
+export function updatedVerdict(
+  seen: string | undefined,
+  local: KitVersions,
+  rowVersion: string,
+  isNewPerson: boolean,
+): 'show' | 'remember' | 'none' {
+  if (local.band !== rowVersion) return 'none'
+  if (seen === kitKey(local)) return 'none'
+  if (seen === undefined && isNewPerson) return 'remember'
+  return 'show'
+}
+
+/** The Update kit button shows: GitHub is newer, and the kit on disk is the row that runs. */
+export function isUpdateWaiting(remote: KitVersions | undefined, local: KitVersions, rowVersion: string): boolean {
+  return remote !== undefined && local.band === rowVersion && isNewerKit(remote, local)
+}
+
+/** The row's kit memory from its file; an unreadable file is an empty memory. */
+export function parseKitMemory(text: string): KitMemory {
+  try {
+    const p = parseSettings(text) as Record<string, unknown> | null
+    if (typeof p !== 'object' || p === null) return {}
+    const out: KitMemory = {}
+    if (typeof p.seen === 'string') out.seen = p.seen
+    if (typeof p.checkedAt === 'number' && Number.isFinite(p.checkedAt)) out.checkedAt = p.checkedAt
+    const r = p.remote as Record<string, unknown> | undefined
+    if (typeof r?.team === 'string' && typeof r?.band === 'string') out.remote = { team: r.team, band: r.band }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+/** A line the app prints to a Hebrew reader (a toast) sits in a right-to-left isolate: an English lead-in once scrambled one (6.12). */
+export function rtlLine(lang: Lang, text: string): string {
+  return lang === 'he' ? `⁧${text}⁩` : text
+}
+
+/** GitHub is asked again once a day; never asked yet counts as due. */
+export function isCheckDue(memory: KitMemory, now: number): boolean {
+  return memory.checkedAt === undefined || now - memory.checkedAt >= CHECK_EVERY_MS || now < memory.checkedAt
+}
 
 /** Lines kept in the trace file: the newest, so one failed run is always there to read. */
 export const TRACE_MAX_LINES = 200

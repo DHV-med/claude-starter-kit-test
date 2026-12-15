@@ -1,7 +1,7 @@
 {
   "name": "dhv-band",
-  "version": "0.8.1",
-  "description": "A quiet row above the prompt: how long the chat's short-term memory stays warm, how full the chat is, on a pay-per-use seat what the chat has cost in dollars, a keep-active switch, check-work and test-the-idea buttons (/qa, /bulletproof) and a save-notes button. Before a message to a long chat gone cold, it asks first, with a send-anyway button. Once a handoff has saved the notes, a box under the row offers a new chat",
+  "version": "0.10.0",
+  "description": "A quiet row above the prompt: how long the chat's short-term memory stays warm, how full the chat is, on a pay-per-use seat what the chat has cost in dollars, a keep-active switch, check-work and test-the-idea buttons (/qa, /bulletproof) and a save-notes button. Before a message to a long chat gone cold, it asks first, with a send-anyway button. Once a handoff has saved the notes, a box under the row offers a new chat. After a kit update, the first chat shows a box with the guide; when a newer kit is out, an Update kit button puts the install message in the box",
   "author": {
     "name": "DHV"
   },

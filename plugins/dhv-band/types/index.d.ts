@@ -43,6 +43,12 @@ declare module 'claude-code' {
       isPaid: boolean
       isOffering: boolean
       warm: Shaped<Warm>
+      /** The after-update box is on screen for these kit versions (kitKey, "3.1.9+0.10.0"); null = no box. */
+      updated: string | null
+      /** GitHub has a newer kit than this PC: the Update kit button shows. */
+      isUpdateWaiting: boolean
+      /** The guide's text the guide pane draws (markdown); null before Guide was pressed. */
+      guide: string | null
     }
   }
 }
