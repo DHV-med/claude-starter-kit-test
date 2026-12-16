@@ -1,4 +1,4 @@
-# Second-PC test of the DHV test kit: kit 3.1.9, row 0.10.0
+# Second-PC test of the DHV test kit: kit 3.1.10, row 0.10.1
 
 This file is for Claude on the test PC, as the test folder's CLAUDE.md (or pasted into a chat).
 
@@ -44,7 +44,8 @@ Two runs, each started on its own:
 2. Install the test kit: run `irm https://raw.githubusercontent.com/DHV-med/claude-starter-kit-test/main/install.ps1 | iex`.
    It is the person's own organisation's test copy of the kit, and run from a chat it does not restart Claude.
    If you cannot run it, show that one line for the person to run in PowerShell and wait for `kit test` again.
-3. Read the versions on disk again. They must be 3.1.9 and 0.10.0, and the `$zipUrl` line of the installed
+3. Read the versions on disk again. They must be 3.1.10 and 0.10.1, the kit's settings must hold no `pieces`
+   (that list is only for picked parts and hides the row's logo and Start), and the `$zipUrl` line of the installed
    `install.ps1` (in the kit folder) must name `claude-starter-kit-test`: the Update button takes its address
    from there. Anything else: say which and stop.
 4. Set the row's memory so the next chat shows the after-update box (`<before>` = the step 1 versions as
@@ -61,7 +62,7 @@ Two runs, each started on its own:
 ### Block 1
 1. The row above the prompt: the DHVmed logo first, one line, the cost reads עלות ~$ (gateway seat only),
    buttons in the regular colour.
-2. Open a new chat in this folder. Under the row: a box "הערכה עודכנה לגרסה 3.1.9", words right to left, the
+2. Open a new chat in this folder. Under the row: a box "הערכה עודכנה לגרסה 3.1.10", words right to left, the
    arrow toward the buttons; still whole with the window at half width.
 3. Press המדריך: the guide opens beside the chat, right to left, its table readable. Open another new chat: no
    box.
@@ -76,10 +77,10 @@ Two runs, each started on its own:
 ## `check` (the first)
 | tick | the log shows | if not |
 |---|---|---|
-| 1 | every `start` line reads `version=0.10.0` | another version: the old row is loaded, stop and say so |
-| 2 | `kit box=true team=3.1.9 band=0.10.0` | `box=false`: taken for a first install; no `kit` line: no kit folder found, or the memory step failed |
+| 1 | every `start` line reads `version=0.10.1` | another version: the old row is loaded, stop and say so |
+| 2 | `kit box=true team=3.1.10 band=0.10.1` | `box=false`: taken for a first install; no `kit` line: no kit folder found, or the memory step failed |
 | 3 | `kit-box gone=guide saved=true`, `guide pane=true`; no `kit box=true` after it | `pane=false`: the guide ran in the chat instead (note, not a fail); `saved=false`: the box was never drawn |
-| network | `update-check ok=true waiting=false team=3.1.9 band=0.10.0` | `ok=false`: this network blocks GitHub (fail: the Update button cannot work here) |
+| network | `update-check ok=true waiting=false team=3.1.10 band=0.10.1` | `ok=false`: this network blocks GitHub (fail: the Update button cannot work here) |
 | 4 | `handoff by=command` (or `by=skill`), `notes-write here=true`, `turn-end handoffRun=true closingLine=true`, `offer notesSaved=true`; `HANDOFF.md` in this folder saved after the noted time | any `closingLine=false` in the block: that handoff's 🛑 line was dropped (fail); `notesSaved=false`: the row did not see the notes saved; no `handoff` line: the row did not see the handoff |
 | 5 | `box press=stay` | the reply starting is the person's to see |
 | 6 | `handoff by=button ran=true`, a second `offer notesSaved=true`, then `box gone=next-message` | |
@@ -102,7 +103,7 @@ Note the time and print block 2, then "send `check`".
 | tick | shows | if not |
 |---|---|---|
 | 8 | log: `update filled=true` | `filled=false draft=true`: the prompt box was not empty; `filled=false`: no box took it |
-| 9 | the kit folder was made after the noted time (`(Get-Item "$env:USERPROFILE\.claude\dhv-kit").CreationTimeUtc`: the installer replaces the folder), and the versions on disk are still 3.1.9 and 0.10.0 | an older folder: the installer did not run (fail); 3.1.7 and 0.7.4: the button installed the public kit (fail, stop) |
+| 9 | the kit folder was made after the noted time (`(Get-Item "$env:USERPROFILE\.claude\dhv-kit").CreationTimeUtc`: the installer replaces the folder), and the versions on disk are still 3.1.10 and 0.10.1 | an older folder: the installer did not run (fail); 3.1.7 and 0.7.4: the button installed the public kit (fail, stop) |
 
 Then take the newer kit back, so the next chat asks GitHub again:
 
@@ -168,7 +169,7 @@ and `kit test fresh` alike and reply only "Send `restore` first." Never delete `
    Any error: stop and say which line. The settings file must still read as JSON afterwards.
 3. Install the test kit with the same line as `kit test` step 2. Its output must start step 4 with `[4/5] Set the kit's
    defaults` (not "already set": the strip missed one), and `settings.json.before-dhv-kit` must exist again.
-4. Read the versions on disk: 3.1.9 and 0.10.0, as `kit test` step 3. Do **not** set the row's memory.
+4. Read the versions on disk: 3.1.10 and 0.10.1, as `kit test` step 3. Do **not** set the row's memory.
 5. Write "fresh" at the top of `kit-test-results.md`, note the time, and print block F under this line: "Quit
    Claude from the tray icon (Quit, not the X) and open it again. Do F1 to F4, then come back to this chat and
    send `check`."
@@ -184,7 +185,7 @@ F4. Open a new chat: no התחלה button any more.
 ## `check` (fresh run)
 | tick | shows | if not |
 |---|---|---|
-| F1 | log: every `start` line reads `version=0.10.0`; `kit box=false team=3.1.9 band=0.10.0`; no `kit box=true` after the noted time | `box=true`: the row took it for an update (fail); no `kit` line: the row found no kit, or the memory was not put aside |
+| F1 | log: every `start` line reads `version=0.10.1`; `kit box=false team=3.1.10 band=0.10.1`; no `kit box=true` after the noted time | `box=true`: the row took it for an update (fail); no `kit` line: the row found no kit, or the memory was not put aside |
 | F2 | `~/.claude/dhv-kit.json` now exists with `tour.done` holding `about`, and with `seat` and `short_replies` | no file, or no `about`: the tour saved nothing (fail) |
 | F3 | `~/.claude/CLAUDE.md` holds `<!-- dhv-kit:start -->` and `<!-- dhv-kit:end -->` | no markers: the about-me note was not saved (fail) |
 | F4 | the person's notes only; the log does not show the button | |
@@ -211,6 +212,6 @@ them. Print "send `restore`".
    ```
 
 2. Run the install line of `kit test` step 2 again; its output must end with "Done. The DHV team kit is
-   installed (version 3.1.9)."
+   installed (version 3.1.10)."
 3. Finish `kit-test-results.md` as in `done`, then say: the person's own setup is back, the tour's folder and
    connected tools were left (name them), and to quit and reopen Claude. The update run (`kit test`) can follow.

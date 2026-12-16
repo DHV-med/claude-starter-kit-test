@@ -74,6 +74,11 @@ Opening a DHV-med tool repo also offers the kit by itself.
 the newest `claude.exe` under `%LOCALAPPDATA%\Claude-Data\*\claude-code\` with `plugin uninstall
 dhv-team@dhv-med`, then with `plugin uninstall dhv-band@dhv-med`." Close the app and open it again.
 
+## Only some parts (outside DHV)
+The row above the prompt and the general commands also come one by one, for people outside DHV:
+https://github.com/DHV-med/claude-kit-parts. The first run there installs nothing; it shows each part beside
+what the computer already has, and Claude then installs the parts you tick.
+
 ## For the maintainer
 - Lines depend on the seat: both hand off first at 200k tokens; then a Team seat every 100k more, a
   gateway seat (small monthly budget) every 50k, and its usage line is a quarter of the Team one. The
@@ -119,6 +124,14 @@ dhv-team@dhv-med`, then with `plugin uninstall dhv-band@dhv-med`." Close the app
   marketplace never updates by itself: colleagues update by running the line again. Chosen over a
   message for Claude to run, which failed on PCs without Git, in Auto mode and on an empty budget. Keep
   it ASCII and free of `exit` (it runs inside the person's own window).
+- The parts (one small plugin per general command, `plugins/<name>/`) are copies of the dhv-team commands,
+  never edited by hand: `python tools/build_pieces.py --write` rebuilds them and their marketplace lines
+  (dry run without `--write`); it lists what it leaves out and why. A colleague's install still installs
+  dhv-team and dhv-band only. A pick writes `pieces` into `~/.claude/dhv-kit.json`; the row shows the Start
+  button, the cold-chat question and the new-chat box only when that list includes dhv-team (or there is no
+  list). The plain line on a PC with that list updates the listed parts; `DHV_KIT_PICK = all` installs the
+  full kit there, drops the list and uninstalls the single parts (dhv-team has them all). dhv-team is never
+  a pick.
 - Before anything goes to a colleague: `python tools/build_kit.py` (a dry run: tests, Claude's
   validator, the privacy line, the version, a scan for internal names, the file count). It refuses
   while any of them fails; `--build` then writes `dist/dhv-team-<version>.zip`.

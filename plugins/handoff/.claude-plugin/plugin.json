@@ -1,0 +1,8 @@
+{
+  "name": "handoff",
+  "version": "3.1.10",
+  "description": "Save where this work got to (HANDOFF.md, open items, decisions) with /handoff; a fresh chat opened in the same folder is handed the notes by itself.",
+  "author": {
+    "name": "Dan Ofek"
+  }
+}

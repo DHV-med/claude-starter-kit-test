@@ -1,0 +1,8 @@
+{
+  "name": "market-scan",
+  "version": "3.1.10",
+  "description": "Buy-first market scan, who already sells this? A wide list of existing products grouped by the categories they are sold under, before anything is built.",
+  "author": {
+    "name": "Dan Ofek"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "kickoff",
+  "version": "3.1.10",
+  "description": "Start a new project or job without rebuilding what already exists - intake, starter files in the work folder, a \"does this already exist?\" sweep, the smallest version that delivers, and a rough phased plan whose guesses are marked as guesses.",
+  "author": {
+    "name": "Dan Ofek"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "context-coach",
+  "version": "3.1.10",
+  "description": "Make Claude Code usage last longer. Measures this PC's own chats (numbers only), then offers up to three fixes, largest saving first, and makes them on a yes. Run again later to see what moved.",
+  "author": {
+    "name": "Dan Ofek"
+  }
+}

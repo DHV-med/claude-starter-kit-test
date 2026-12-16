@@ -1,0 +1,8 @@
+{
+  "name": "check",
+  "version": "3.1.10",
+  "description": "Check a document or code before it is sent, published or shared - numbers traced to a source, client and confidential details, invented references, AI-sounding wording, right-to-left layout; for code, secrets and client data.",
+  "author": {
+    "name": "Dan Ofek"
+  }
+}

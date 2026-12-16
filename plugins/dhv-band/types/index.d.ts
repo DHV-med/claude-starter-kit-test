@@ -35,6 +35,7 @@ declare module 'claude-code' {
       isHidden: boolean
       /** True until the person finished a first /start stage: the band offers a Start button. */
       needsStart: boolean
+      showLogo: boolean
       /** What the chat has cost so far in US dollars (the engine's /cost estimate); null before a reading. */
       usd: number | null
       /** Monthly budget used, 0-100+, when the gateway reports a spend limit; null otherwise. */

@@ -145,6 +145,50 @@ export function needsStartFromSettings(text: string): boolean {
   return !Array.isArray(done) || done.length === 0
 }
 
+/**
+ * Whether any of these parts is on this PC, from the `pieces` list the installer
+ * writes when someone picks parts. No list, as on every full install: true.
+ * Throws on bad JSON.
+ */
+function hasPieceFromSettings(text: string, names: ReadonlyArray<string>): boolean {
+  const parsed: unknown = parseSettings(text)
+  if (typeof parsed !== 'object' || parsed === null) return true
+  const pieces = (parsed as Record<string, unknown>).pieces
+  // a list of one may have been written bare
+  if (typeof pieces === 'string') return names.includes(pieces)
+  return !Array.isArray(pieces) || pieces.some(p => typeof p === 'string' && names.includes(p))
+}
+
+/**
+ * Whether parts were picked (a `pieces` list is there). Only the public parts
+ * repo installs that way, for people outside DHV, so the row then leaves the
+ * DHVmed logo out. Throws on bad JSON.
+ */
+export function isPickedFromSettings(text: string): boolean {
+  const parsed: unknown = parseSettings(text)
+  if (typeof parsed !== 'object' || parsed === null) return false
+  const pieces = (parsed as Record<string, unknown>).pieces
+  return typeof pieces === 'string' || Array.isArray(pieces)
+}
+
+/**
+ * Whether the kit's team part (dhv-team, with /start) is on this PC. Without it
+ * the row keeps the Start button away. Throws on bad JSON.
+ */
+export function hasTeamFromSettings(text: string): boolean {
+  return hasPieceFromSettings(text, ['dhv-team'])
+}
+
+/**
+ * Whether a hook hands a fresh chat its HANDOFF.md on this PC: the team part's,
+ * or the handoff part's when parts were picked. Without one the row keeps away
+ * the cold-chat question and the new-chat box, which both promise that the
+ * fresh chat picks the notes up. Throws on bad JSON.
+ */
+export function hasNotesFromSettings(text: string): boolean {
+  return hasPieceFromSettings(text, ['dhv-team', 'handoff'])
+}
+
 /** The seat a dhv-kit.json text records ("gateway", "team"), or null. Throws on bad JSON. */
 export function seatFromSettings(text: string): string | null {
   const parsed: unknown = parseSettings(text)
@@ -524,7 +568,7 @@ export function sameFolder(a: string, b: string): boolean {
 }
 
 /** This row's version, written into the trace: bump it with .claude-plugin/plugin.json. */
-export const ROW_VERSION = '0.10.0'
+export const ROW_VERSION = '0.10.1'
 
 // ---- the kit's own updates -------------------------------------------------
 // After an update, the first chat shows a box under the row with the guide (Dan, 15.12:

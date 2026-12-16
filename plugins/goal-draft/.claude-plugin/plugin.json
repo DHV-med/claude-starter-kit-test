@@ -1,0 +1,8 @@
+{
+  "name": "goal-draft",
+  "version": "3.1.10",
+  "description": "Turn what the person wants done into a ready-to-paste /goal line that Claude can finish alone and the goal check can confirm from the chat.",
+  "author": {
+    "name": "Dan Ofek"
+  }
+}

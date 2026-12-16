@@ -4,6 +4,17 @@
 # Running the same line again updates the kit. It needs no Git and no administrator rights: the kit is
 # downloaded as a zip into your own user folder and added to Claude Code from there.
 #
+# Only some parts (for people outside DHV): set DHV_KIT_PICK first, names separated by commas, e.g.
+#   $env:DHV_KIT_PICK = 'row, qa, bulletproof'; irm https://raw.githubusercontent.com/DHV-med/claude-starter-kit-test/main/install.ps1 | iex
+# "row" is the row above the prompt (dhv-band); the other names are the kit's commands, as listed in
+# .claude-plugin/marketplace.json (dhv-team, the DHV team part, is not a pick). Parts picked before stay
+# installed. A pick writes none of the DHV settings defaults and needs no Python. The plain line on a PC
+# that has picked parts updates those parts; DHV_KIT_PICK = all installs the full DHV kit there instead.
+# DHV_KIT_LANGUAGE = en or he sets the row's language; without it the row speaks Hebrew.
+# The public parts repo's copy of this file has $partsOnly = $true (see below): there the plain line on a PC
+# with no parts installs nothing and shows the parts beside what the PC already has, DHV_KIT_PICK = look
+# shows that again later, and DHV_KIT_PICK = all means every part, never the DHV team part.
+#
 # Maintainer notes
 # - Keep this file ASCII: Windows PowerShell 5.1 can misread anything else.
 # - It runs inside the person's own window (irm | iex), so it never calls `exit` (that would close the
@@ -20,12 +31,44 @@
     $kitDir = Join-Path $env:USERPROFILE '.claude\dhv-kit'
     $test = ($env:DHV_KIT_TEST -eq '1')
     $inChat = ($env:CLAUDECODE -eq '1')
+    # Picked parts (see the top). None given and none picked before: the full DHV install, exactly as before.
+    # None given but parts picked before: an update of those parts. "all": the full kit in their place.
+    $pick = @()
+    if ($env:DHV_KIT_PICK) {
+        $pick = @($env:DHV_KIT_PICK -split '[,;\s]+' | ForEach-Object { $_.Trim().TrimStart('/').ToLower() } |
+                  Where-Object { $_ } | ForEach-Object { if ($_ -eq 'row') { 'dhv-band' } else { $_ } } | Select-Object -Unique)
+    }
+    # The parts an earlier pick installed, as it wrote them into dhv-kit.json (none on a full install).
+    $listed = @()
+    $kitSettings = Join-Path $env:USERPROFILE '.claude\dhv-kit.json'
+    if (Test-Path $kitSettings) {
+        try { $listed = @((Get-Content -Raw -Encoding UTF8 $kitSettings -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).pieces | ForEach-Object { "$_".ToLower() } | Where-Object { $_ }) }
+        catch { $listed = @() }
+    }
+    # The parts repo's switch. The publish step sets it to $true in that repo's copy (publish_test.py
+    # --parts-only, which refuses unless it finds this line exactly once); never change it by hand.
+    $partsOnly = $false
+    $full = ($pick.Count -eq 1 -and $pick[0] -eq 'all')
+    $look = ($partsOnly -and $pick.Count -eq 1 -and $pick[0] -eq 'look')
+    $foreign = $false
+    $every = ($partsOnly -and $full)          # the parts repo: "all" is every part, never the DHV team part
+    if ($every) { $full = $false }
+    $updating = $false
+    if ($full -or $look -or $every) { $pick = @() }
+    elseif (-not $pick.Count -and $listed.Count) { $pick = $listed; $updating = $true }
+    # The parts repo, nothing named and nothing here yet: look and suggest, install nothing.
+    if ($partsOnly -and -not $every -and -not $pick.Count) { $look = $true }
+    $picking = ($pick.Count -gt 0) -or $every
+    $language = "$env:DHV_KIT_LANGUAGE".Trim().ToLower()
+    $lineUrl = 'https://raw.githubusercontent.com/DHV-med/claude-starter-kit-test/main/install.ps1'
+    $whoToTell = $(if ($partsOnly) { "the kit's page, https://github.com/DHV-med/claude-starter-kit-test/issues" }
+                   elseif ($picking) { 'the person who shared the kit with you' } else { 'Dan Ofek' })
 
     function Say([string]$text, [string]$color = 'Gray') { Write-Host $text -ForegroundColor $color }
     function Fail([string]$text) {
         Say ''
         Say "STOPPED: $text" 'Red'
-        Say 'If it happens again, send a screenshot of this window to Dan Ofek.' 'Red'
+        Say "If it happens again, send a screenshot of this window to $whoToTell." 'Red'
         Say ''
     }
     # Runs claude.exe and returns its exit code and text. Native stderr is turned into plain text here,
@@ -36,8 +79,13 @@
     }
 
     Say ''
-    Say 'Installing the DHV team kit for Claude. This takes about a minute.' 'Cyan'
+    if ($look) { Say 'Looking at the kit''s parts and at what this computer already has. Nothing is installed or changed.' 'Cyan' }
+    elseif ($every) { Say 'Installing every part of the kit for Claude. This takes about a minute.' 'Cyan' }
+    elseif ($updating) { Say ('Updating the parts of the DHV kit on this computer: ' + ($pick -join ', ') + '. This takes about a minute.') 'Cyan' }
+    elseif ($picking) { Say ('Installing parts of the DHV kit for Claude: ' + ($pick -join ', ') + '. This takes about a minute.') 'Cyan' }
+    else { Say 'Installing the DHV team kit for Claude. This takes about a minute.' 'Cyan' }
     Say ''
+    if ($language -and $language -notin 'en', 'he') { Fail "DHV_KIT_LANGUAGE is '$language'; it can be en or he. Nothing was changed."; return }
 
     # 1. Claude Code: the copy the Claude app downloaded for its Code tab, else one on PATH. The app keeps it
     #    in Claude-Data when signed in to claude.ai, and in Claude-3p when it runs through the company gateway
@@ -57,7 +105,18 @@
         Fail 'Claude Code was not found on this computer. Open the Claude app, click the Code tab once and wait until it loads. Then run the same line again.'
         return
     }
-    Say '[1/5] Found Claude Code.'
+    if (-not $look) { Say '[1/5] Found Claude Code.' }
+    # The parts repo on a PC that has the full DHV kit: every part is already there inside the team part, and a
+    # pick would swap the kit's folder for one without it. Stop before anything is read or changed.
+    if ($partsOnly) {
+        $hasTeam = $false
+        try { $hasTeam = ($null -ne ([IO.File]::ReadAllText((Join-Path $env:USERPROFILE '.claude\plugins\installed_plugins.json')) | ConvertFrom-Json -ErrorAction Stop).plugins.PSObject.Properties['dhv-team@dhv-med']) } catch { }
+        if ($hasTeam) {
+            Say 'This computer already has the full DHV kit, which includes every part. Nothing was changed.' 'Yellow'
+            Say ''
+            return
+        }
+    }
 
     # Tool builders may have a different plugin source under the same name (the team's private one).
     # The kit replaces only its own: an old GitHub install of this repo, or this folder. Anything else
@@ -69,8 +128,10 @@
             $s = $entry.source
             $where = (@($s.repo, $s.url, $s.path) | Where-Object { $_ }) -join ' '
             $ours = ($where -match 'claude-starter-kit') -or ($s.path -and ($s.path.TrimEnd('\') -ieq $kitDir))
-            if (-not $ours) {
-                Fail "This computer already has a different DHV plugin source ($where). Nothing was changed. Tell Dan Ofek before installing the kit here."
+            # A look changes nothing, so it goes ahead and says at its end that parts cannot be installed here.
+            if (-not $ours -and $look) { $foreign = $true }
+            elseif (-not $ours) {
+                Fail "This computer already has a different DHV plugin source ($where). Nothing was changed. Tell $whoToTell before installing the kit here."
                 return
             }
         }
@@ -92,6 +153,124 @@
     if (-not $root -or -not (Test-Path (Join-Path $root '.claude-plugin\marketplace.json'))) {
         Fail 'The download does not look like the kit.'
         return
+    }
+    # The look (parts repo only): the parts beside what this PC already has, and a ready line. It reads NAMES
+    # only (folder and file names, hook event names, whether a status line is set), never a file's text beyond
+    # settings.json's key names, prints no paths or hook commands, and changes nothing on the PC.
+    if ($look) {
+        try { $parts = @((Get-Content -Raw -Encoding UTF8 (Join-Path $root '.claude-plugin\marketplace.json') | ConvertFrom-Json).plugins | Where-Object { $_.name -ne 'dhv-team' }) }
+        catch { $parts = @() }
+        Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+        if (-not $parts.Count) { Fail 'The kit''s list of parts could not be read. Nothing was changed.'; return }
+        $cdir = Join-Path $env:USERPROFILE '.claude'
+        $own = @{}                               # a name -> where the person has it
+        function Own([string]$name, [string]$where) {
+            $key = $name.ToLower()
+            if (-not $own.ContainsKey($key)) { $own[$key] = @() }
+            if ($own[$key] -notcontains $where) { $own[$key] += $where }
+        }
+        Get-ChildItem (Join-Path $cdir 'skills') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Own $_.Name 'a skill of yours' }
+        Get-ChildItem (Join-Path $cdir 'commands') -Filter *.md -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Own $_.BaseName 'a command of yours' }
+        # Skills, commands and a start hook inside the plugins Claude Code lists as installed (its own list, so a
+        # removed plugin's leftover folder is not counted). The kit's own plugins are skipped.
+        $pluginStart = @()
+        try {
+            $installed = ([IO.File]::ReadAllText((Join-Path $cdir 'plugins\installed_plugins.json')) | ConvertFrom-Json -ErrorAction Stop).plugins
+            foreach ($prop in $installed.PSObject.Properties) {
+                $pluginName, $source = $prop.Name -split '@', 2
+                if ($source -eq 'dhv-med') { continue }
+                foreach ($entry in @($prop.Value)) {
+                    $path = "$($entry.installPath)"
+                    if (-not $path -or -not (Test-Path -LiteralPath $path)) { continue }
+                    Get-ChildItem -LiteralPath (Join-Path $path 'skills') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Own $_.Name "the plugin $pluginName" }
+                    Get-ChildItem -LiteralPath (Join-Path $path 'commands') -Filter *.md -ErrorAction SilentlyContinue | ForEach-Object { Own $_.BaseName "the plugin $pluginName" }
+                    try {
+                        $hj = [IO.File]::ReadAllText((Join-Path $path 'hooks\hooks.json')) | ConvertFrom-Json -ErrorAction Stop
+                        if ($hj.hooks.PSObject.Properties['SessionStart'] -and $pluginStart -notcontains "the plugin $pluginName") { $pluginStart += "the plugin $pluginName" }
+                    } catch { }
+                }
+            }
+        } catch { }
+        $events = @(); $statusLine = $false; $settingsRead = $true
+        $sp = Join-Path $cdir 'settings.json'
+        if (Test-Path $sp) {
+            try {
+                $sj = [IO.File]::ReadAllText($sp) | ConvertFrom-Json -ErrorAction Stop
+                if ($sj.hooks) { $events = @($sj.hooks.PSObject.Properties | ForEach-Object { $_.Name }) }
+                $statusLine = ($null -ne $sj.PSObject.Properties['statusLine'])
+            } catch { $settingsRead = $false }
+        }
+        function Short([string]$text) {
+            $cut = $text.Length
+            foreach ($mark in ' - ', ': ', '; ', ' (', '? ', '. ') { $i = $text.IndexOf($mark, 20); if ($i -gt 0 -and $i -lt $cut) { $cut = $i } }
+            $t = $text.Substring(0, $cut).TrimEnd('.', ' ')
+            if ($t.Length -gt 76) { $t = $t.Substring(0, $t.LastIndexOf(' ', 73)) + '...' }
+            return $t
+        }
+        Say ''
+        Say 'The kit comes in parts. Each part is below, with what was found by the same name on this computer.'
+        Say '(Only names were read: your skills, commands, plugins, hook events, and whether a status line is set.)'
+        Say '(Skills that come from your claude.ai account are not seen here; Claude knows them and can compare.)'
+        Say ''
+        $free = @(); $taken = @()
+        foreach ($part in $parts) {
+            $name = $(if ($part.name -eq 'dhv-band') { 'row' } else { $part.name })
+            if ($name.Length -gt 14) { Say ('  ' + $name) 'White'; Say ('  ' + ''.PadRight(15) + (Short "$($part.description)")) 'White' }
+            else { Say ('  ' + $name.PadRight(15) + (Short "$($part.description)")) 'White' }
+            $found = @($own[$name.ToLower()])
+            if ($name -ne 'row' -and $found.Count -and $found[0]) {
+                $taken += $name
+                Say ('  ' + ''.PadRight(15) + '-> you already have "' + $name + '": ' + ($found -join ', ') + '.') 'Yellow'
+            } else { $free += $name }
+            if ($name -eq 'row' -and $statusLine) { Say ('  ' + ''.PadRight(15) + '-> you have a status line of your own; the row is a separate line above the prompt.') 'Yellow' }
+            $starts = @($(if ($events -contains 'SessionStart') { 'your settings' }) ) + $pluginStart | Where-Object { $_ }
+            if ($name -eq 'handoff' -and $starts) { Say ('  ' + ''.PadRight(15) + '-> a hook already runs when a chat starts (' + (@($starts) -join ', ') + '); this part adds one more.') 'Yellow' }
+        }
+        Say ''
+        if (-not $settingsRead) { Say 'Your Claude settings file could not be read here, so hooks and the status line were not looked at.' 'Yellow' }
+        if ($taken.Count) {
+            Say ('Same name as something of yours: ' + ($taken -join ', ') + '.')
+            Say ('A kit part never replaces yours: it is added beside it under its own name (/' + $taken[0] + ':' + $taken[0] + ').')
+            Say 'Add one of these only if you want both.'
+        } else { Say 'Nothing on this computer has the same name as a part.' }
+        Say 'A part may also do what a skill of yours does under another name: compare before adding.'
+        Say ''
+        if ($foreign) {
+            Say 'Parts cannot be installed on this computer: it has a different plugin source under the kit''s name (dhv-med).' 'Yellow'
+            Say ''
+            return
+        }
+        if ($free.Count) {
+            Say $(if ($taken.Count) { 'To install the parts with no match, run:' } else { 'To install every part, run:' }) 'Cyan'
+            Say ("  `$env:DHV_KIT_PICK = '" + ($free -join ', ') + "'; irm $lineUrl | iex")
+            Say 'Take fewer by removing names from that line.'
+            Say 'The row is in Hebrew unless the line starts with: $env:DHV_KIT_LANGUAGE = ''en'';'
+        }
+        Say "To see this list again later: `$env:DHV_KIT_PICK = 'look'; irm $lineUrl | iex"
+        Say ''
+        return
+    }
+    # Every picked name must be one of the kit's parts, checked before anything is changed.
+    $plugins = @('dhv-team', 'dhv-band')
+    if ($picking) {
+        try { $offered = @((Get-Content -Raw -Encoding UTF8 (Join-Path $root '.claude-plugin\marketplace.json') | ConvertFrom-Json).plugins | ForEach-Object { $_.name }) }
+        catch { $offered = @() }
+        $offered = @($offered | Where-Object { $_ -ne 'dhv-team' })   # the team part comes only with the full kit
+        if ($every) { $pick = $offered }
+        if ($updating) { $pick = @($pick | Where-Object { $_ -in $offered }) }   # a part the kit no longer has is dropped
+        $unknown = @($pick | Where-Object { $_ -notin $offered })
+        if (-not $pick.Count) {
+            Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+            Fail 'None of the parts installed here are in the kit any more. Nothing was changed.'
+            return
+        }
+        if ($unknown.Count) {
+            Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+            Fail ('Not a part of the kit: ' + ($unknown -join ', ') + '. Nothing was changed. The parts are: row, ' +
+                  (($offered | Where-Object { $_ -ne 'dhv-band' }) -join ', ') + '.')
+            return
+        }
+        $plugins = $pick
     }
     Say '[2/5] Downloaded the kit.'
 
@@ -117,23 +296,70 @@
     $backup = "$settingsPath.before-dhv-kit"
     if ((Test-Path $settingsPath) -and -not (Test-Path $backup)) { Copy-Item $settingsPath $backup -ErrorAction SilentlyContinue }
 
+    # Parts picked on an earlier run stay: noted before the kit's shelf is swapped, installed again below.
+    if ($picking) {
+        try {
+            $had = @((& $claude plugin list --json 2>$null | Out-String | ConvertFrom-Json) | Where-Object { $_.id -like '*@dhv-med' } |
+                     ForEach-Object { $_.id -replace '@dhv-med$', '' })
+        } catch { $had = @() }
+        $plugins = @(@($had) + @($plugins) | Where-Object { $_ -and $_ -in $offered } | Select-Object -Unique)
+    }
+
     # An earlier install (from GitHub, which needed Git) used the same name; replace it with this folder.
     Claude @('plugin', 'marketplace', 'remove', 'dhv-med') | Out-Null
     $r = Claude @('plugin', 'marketplace', 'add', $kitDir)
     if ($r.Code -ne 0) { Fail ("Claude Code could not add the kit: " + $r.Text); return }
-    foreach ($plugin in 'dhv-team', 'dhv-band') {
+    foreach ($plugin in $plugins) {
         $r = Claude @('plugin', 'install', "$plugin@dhv-med")
         if ($r.Code -ne 0) { Fail ("Claude Code could not install ${plugin}: " + $r.Text); return }
     }
-    # Done only when Claude Code itself lists both plugins as installed and enabled.
+    # Done only when Claude Code itself lists every plugin as installed and enabled.
     $list = (Claude @('plugin', 'list')).Text
     $version = ''
-    foreach ($plugin in 'dhv-team', 'dhv-band') {
-        $block = [regex]::Match($list, "(?s)$plugin@dhv-med.*?(?=\n\s*\n|\z)").Value
+    foreach ($plugin in $plugins) {
+        $block = [regex]::Match($list, "(?s)(?<![\w-])$([regex]::Escape($plugin))@dhv-med.*?(?=\n\s*\n|\z)").Value
         if (-not $block -or $block -notmatch 'enabled') { Fail "$plugin is not showing as installed and enabled in Claude Code."; return }
         if ($plugin -eq 'dhv-team' -and $block -match 'Version:\s*([\d.]+)') { $version = $Matches[1] }
     }
-    Say '[3/5] Installed the kit in Claude Code.'
+    Say $(if ($picking) { '[3/5] Installed in Claude Code: ' + ($plugins -join ', ') + '.' } else { '[3/5] Installed the kit in Claude Code.' })
+
+    # A full install over picked parts: the team part has every command, so the single ones would sit twice.
+    if (-not $picking -and $listed.Count) {
+        foreach ($part in @($listed | Where-Object { $_ -notin 'dhv-team', 'dhv-band' })) {
+            Claude @('plugin', 'uninstall', "$part@dhv-med") | Out-Null
+        }
+    }
+
+    # The row reads ~/.claude/dhv-kit.json: a pick records which parts are here (the row offers what only the
+    # team part makes true, such as the Start button, only with it) and the language asked for. A full install
+    # drops a list an earlier pick left, so everything shows again. A file that cannot be read is left alone.
+    try {
+        $k = $null
+        if (Test-Path $kitSettings) {
+            $raw = [IO.File]::ReadAllText($kitSettings)
+            if ($raw.Trim()) { $k = $raw | ConvertFrom-Json -ErrorAction Stop }
+        }
+        $hadFile = ($null -ne $k)
+        if ($null -eq $k) { $k = New-Object psobject }
+        if ($k -isnot [Management.Automation.PSCustomObject]) { throw 'not a settings object' }
+        $changed = $false
+        if ($picking) {
+            $k.PSObject.Properties.Remove('pieces')
+            $k | Add-Member -NotePropertyName pieces -NotePropertyValue @($plugins | Sort-Object)
+            $changed = $true
+            if ($language) {
+                $k.PSObject.Properties.Remove('language')
+                $k | Add-Member -NotePropertyName language -NotePropertyValue $language
+            }
+        } elseif ($hadFile -and $null -ne $k.PSObject.Properties['pieces']) {
+            $k.PSObject.Properties.Remove('pieces')
+            $changed = $true
+        }
+        if ($changed) {
+            New-Item -ItemType Directory -Force (Split-Path $kitSettings) | Out-Null
+            [IO.File]::WriteAllText($kitSettings, ($k | ConvertTo-Json -Depth 100), (New-Object Text.UTF8Encoding $false))
+        }
+    } catch { }
 
     # 4. The kit's defaults, in Claude Code's own settings file (the Code tab reads it, through the gateway
     #    too). Each is written only where the file has no value of its own, so running the line again never
@@ -149,7 +375,9 @@
     #      so a project that waits a month on a client loses what no summary caught. The extra month costs
     #      little disk (a heavy user's busiest month of chats: about 2 GB, on this PC only).
     # A file this step cannot read is left exactly as it was (the copy from step 3 is there either way).
-    try {
+    if ($picking) {
+        Say '[4/5] Your Claude settings were left as they are (the DHV defaults come only with the full kit).'
+    } else { try {
         $s = $null
         if (Test-Path $settingsPath) {
             $raw = [IO.File]::ReadAllText($settingsPath)
@@ -184,7 +412,7 @@
         else { Say '[4/5] Set the kit''s defaults.' }
     } catch {
         Say '[4/5] The kit''s defaults could not be set; your Claude settings were left as they were. The kit works without them.' 'Yellow'
-    }
+    } }
 
     # 5. Python runs the kit's automatic stop. Without it the kit still works, minus that stop.
     $py = $null
@@ -193,7 +421,9 @@
         $v = (& $name --version 2>&1 | ForEach-Object { "$_" }) -join ' '
         if ($LASTEXITCODE -eq 0 -and $v -match 'Python 3') { $py = $v; break }
     }
-    if ($py) {
+    if ('dhv-team' -notin $plugins) {
+        Say '[5/5] The parts you picked need no Python.'
+    } elseif ($py) {
         Say '[5/5] Python is already installed.'
     } elseif ($test) {
         Say '[5/5] Python is missing (test run: not installing it).'
@@ -207,7 +437,9 @@
     }
 
     Say ''
-    Say ("Done. The DHV team kit is installed" + $(if ($version) { " (version $version)." } else { '.' })) 'Green'
+    if ($picking) { Say ('Done. Installed from the ' + $(if ($partsOnly) { '' } else { 'DHV ' }) + 'kit: ' + ($plugins -join ', ') + '.') 'Green' }
+    else { Say ("Done. The DHV team kit is installed" + $(if ($version) { " (version $version)." } else { '.' })) 'Green' }
+    $after = $(if ('dhv-band' -in $plugins) { 'a new row appears above the box where you type.' } else { 'type / to see the commands you installed.' })
     Say ''
 
     # Claude loads the kit when it starts, so restart it (the app; Code tab chats are kept).
@@ -222,7 +454,7 @@
     }
     if ($inChat) {
         Say 'To finish: close Claude completely and open it again (your chats are kept).' 'Cyan'
-        Say 'Then open the Code tab and start a new chat: a new row appears above the box where you type.' 'Cyan'
+        Say "Then open the Code tab and start a new chat: $after" 'Cyan'
         Say ''
         return
     }
@@ -242,7 +474,7 @@
     } else {
         Say 'Open Claude from the Start menu.'
     }
-    Say 'In Claude, open the Code tab and start a new chat: a new row appears above the box where you type.' 'Cyan'
+    Say "In Claude, open the Code tab and start a new chat: $after" 'Cyan'
     Say 'You can close this window.'
     Say ''
 }

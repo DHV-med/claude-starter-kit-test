@@ -10,7 +10,8 @@
 // (/clear) or staying; drawn by the row itself, not the app's question card, after which a
 // chat on a colleague's PC stayed stuck as working (14.12); the save-notes button never changes,
 // 9. a short trace of the handoff steps in ~/.claude/state/dhv-band-trace.log (names and yes/no only).
-// 10. the DHVmed logo opens the row (Dan's pick, 14.12).
+// 10. the DHVmed logo opens the row (Dan's pick, 14.12), except where parts were picked:
+// only the public parts repo installs that way, for people outside DHV (Dan, 16.12).
 // 11. the first chat after a kit update: a framed box under the row with the version and a
 // Guide button (the guide opens beside the chat; /guide where no pane can open). Once a day
 // the row asks GitHub for the kit's versions; only when a newer kit is out does an Update kit
@@ -65,6 +66,9 @@ import {
   isNotesNewlySaved,
   isPaidSeat,
   isRefreshDue,
+  hasNotesFromSettings,
+  hasTeamFromSettings,
+  isPickedFromSettings,
   langFromSettings,
   lastColdStep,
   lifetimeFromTranscript,
@@ -87,6 +91,7 @@ const lang = atom({ plugin: 'dhv-band', key: 'lang' } as const, 'he' as Lang | n
 const isBroken = atom({ plugin: 'dhv-band', key: 'isBroken' } as const, false)
 const isHidden = atom({ plugin: 'dhv-band', key: 'isHidden' } as const, false)
 const needsStart = atom({ plugin: 'dhv-band', key: 'needsStart' } as const, false)
+const showLogo = atom({ plugin: 'dhv-band', key: 'showLogo' } as const, true)
 const usd = atom({ plugin: 'dhv-band', key: 'usd' } as const, null as number | null)
 const budget = atom({ plugin: 'dhv-band', key: 'budget' } as const, null as number | null)
 const isPaid = atom({ plugin: 'dhv-band', key: 'isPaid' } as const, false)
@@ -120,6 +125,11 @@ const mod = {
   isForking: false,
   transcriptPath: '',
   ttlTries: 0,
+  // the kit's team part is here (no picked-parts list says otherwise): Start is only offered with it
+  hasTeam: true,
+  // a hook hands a fresh chat its notes (the team part or the handoff part): the cold-chat
+  // question and the new-chat box are only offered then
+  hasNotes: true,
   // Start was pressed: /start is running, so the button stays away this session
   startPressed: false,
   // keep-warm refreshed the cache since the last reply: the log does not show
@@ -161,8 +171,11 @@ async function loadLanguage($: $): Promise<void> {
       return
     }
     const text = await $.fs.read(path)
+    mod.hasTeam = hasTeamFromSettings(text)
+    mod.hasNotes = hasNotesFromSettings(text)
+    await update($, showLogo, () => !isPickedFromSettings(text))
     await update($, lang, () => langFromSettings(text))
-    await update($, needsStart, () => !mod.startPressed && needsStartFromSettings(text))
+    await update($, needsStart, () => mod.hasTeam && !mod.startPressed && needsStartFromSettings(text))
     mod.seat = seatFromSettings(text)
     await judgeSeat($)
   } catch {
@@ -391,7 +404,8 @@ async function offerNewChat($: $): Promise<void> {
     isSaved = isNotesNewlySaved(savedAt, mod.turnStartedAt, 0)
   }
   await trace($, 'offer', { notesSaved: isSaved, byWrite: mod.isNotesWrittenHere })
-  if (isSaved) await update($, isOffering, () => true)
+  // a fresh chat is handed the notes only by the team part's hook or the handoff part's
+  if (isSaved && mod.hasNotes) await update($, isOffering, () => true)
 }
 
 /**
@@ -446,6 +460,7 @@ async function judgeCold($: $): Promise<ColdVerdict | null> {
   if (await $.fs.exists(kit)) {
     const text = await $.fs.read(kit)
     if (!coldHoldFromSettings(text)) return null // switched off in /start
+    if (!hasNotesFromSettings(text)) return null // parts picked without a notes hook behind the question
     language = langFromSettings(text.replace(/^﻿/, ''))
   }
   // the person's own settings, where Claude Code reads them (the hook's own_hooks): a second profile's folder when set
@@ -881,6 +896,7 @@ export const register: Register = on => {
     const last = await read($, reply)
     const fill = await read($, percent)
     const offerStart = await read($, needsStart)
+    const logo = await read($, showLogo)
     const updatedKey = await read($, updated)
     const waiting = await read($, updateWaiting)
     if (last === null && fill === null && !offerStart && updatedKey === null && !waiting) return next(e)
@@ -908,7 +924,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap={1}>
       <Box flexDirection="row" alignItems="center" gap={2}>
-        <Image key="dhv-logo" source={{ png: LOGO_PNG }} columns={8} rows={1} alt="DHVmed" />
+        {logo && <Image key="dhv-logo" source={{ png: LOGO_PNG }} columns={8} rows={1} alt="DHVmed" />}
         {offerStart && (
           <Button
             key="start"

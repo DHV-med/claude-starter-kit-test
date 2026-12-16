@@ -1,0 +1,8 @@
+{
+  "name": "bulletproof",
+  "version": "3.1.10",
+  "description": "Pressure-test an idea or plan before building it - is this the best route, what are the alternatives (including buying instead of building), where is the logic thin, what was forgotten, and a keep/change/stop verdict.",
+  "author": {
+    "name": "Dan Ofek"
+  }
+}

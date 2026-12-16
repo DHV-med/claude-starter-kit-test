@@ -16,6 +16,61 @@
       "name": "dhv-band",
       "source": "./plugins/dhv-band",
       "description": "A quiet row above the prompt: how long Claude still remembers the chat cheaply, how full the chat is, a keep-warm switch and a save-notes button"
+    },
+    {
+      "name": "bulletproof",
+      "source": "./plugins/bulletproof",
+      "description": "Pressure-test an idea or plan before building it - is this the best route, what are the alternatives (including buying instead of building), where is the logic thin, what was forgotten, and a keep/change/stop verdict."
+    },
+    {
+      "name": "check",
+      "source": "./plugins/check",
+      "description": "Check a document or code before it is sent, published or shared - numbers traced to a source, client and confidential details, invented references, AI-sounding wording, right-to-left layout; for code, secrets and client data."
+    },
+    {
+      "name": "context-coach",
+      "source": "./plugins/context-coach",
+      "description": "Make Claude Code usage last longer. Measures this PC's own chats (numbers only), then offers up to three fixes, largest saving first, and makes them on a yes. Run again later to see what moved."
+    },
+    {
+      "name": "goal-draft",
+      "source": "./plugins/goal-draft",
+      "description": "Turn what the person wants done into a ready-to-paste /goal line that Claude can finish alone and the goal check can confirm from the chat."
+    },
+    {
+      "name": "handoff",
+      "source": "./plugins/handoff",
+      "description": "Save where this work got to (HANDOFF.md, open items, decisions) with /handoff; a fresh chat opened in the same folder is handed the notes by itself."
+    },
+    {
+      "name": "humanizer",
+      "source": "./plugins/humanizer",
+      "description": "Rewrite AI-sounding text so it reads like the writer without changing what it says."
+    },
+    {
+      "name": "kickoff",
+      "source": "./plugins/kickoff",
+      "description": "Start a new project or job without rebuilding what already exists - intake, starter files in the work folder, a \"does this already exist?\" sweep, the smallest version that delivers, and a rough phased plan whose guesses are marked as guesses."
+    },
+    {
+      "name": "market-scan",
+      "source": "./plugins/market-scan",
+      "description": "Buy-first market scan, who already sells this? A wide list of existing products grouped by the categories they are sold under, before anything is built."
+    },
+    {
+      "name": "qa",
+      "source": "./plugins/qa",
+      "description": "Manual QA pass on the current work before it is shared or sent - proof by running checks, review against what was asked, then Hebrew / right-to-left, Excel and Word, and count checks."
+    },
+    {
+      "name": "tired",
+      "source": "./plugins/tired",
+      "description": "Switch to ultra-short replies for the rest of this chat (\"/tired\" or \"/tired on\"), or back to normal (\"/tired off\")."
+    },
+    {
+      "name": "verification-before-completion",
+      "source": "./plugins/verification-before-completion",
+      "description": "Before saying that work is done, fixed or passing, run the check that proves it and show the result; no claim without evidence."
     }
   ]
 }

@@ -1,0 +1,8 @@
+{
+  "name": "qa",
+  "version": "3.1.10",
+  "description": "Manual QA pass on the current work before it is shared or sent - proof by running checks, review against what was asked, then Hebrew / right-to-left, Excel and Word, and count checks.",
+  "author": {
+    "name": "Dan Ofek"
+  }
+}

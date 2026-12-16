@@ -46,6 +46,8 @@ import {
   isPaidSeat,
   langFromSettings,
   lastColdStep,
+  hasNotesFromSettings,
+  hasTeamFromSettings,
   needsStartFromSettings,
   lifetimeFromTranscript,
   parentDir,
@@ -287,6 +289,28 @@ test('Start is offered until a first /start stage is done', () => {
   expect(needsStartFromSettings('{"language":"en","tour":{"done":[]}}')).toBe(true)
   expect(needsStartFromSettings('{"tour":{"done":["about"]}}')).toBe(false)
   expect(() => needsStartFromSettings('{oops')).toThrow()
+})
+
+test('the team part counts as here unless a picked-parts list leaves it out', () => {
+  expect(hasTeamFromSettings('{}')).toBe(true)
+  expect(hasTeamFromSettings('{"language":"en","tour":{"done":[]}}')).toBe(true)
+  expect(hasTeamFromSettings('{"pieces":["dhv-band","dhv-team","qa"]}')).toBe(true)
+  expect(hasTeamFromSettings('{"pieces":["dhv-band","qa"]}')).toBe(false)
+  expect(hasTeamFromSettings('{"pieces":["dhv-band"]}')).toBe(false)
+  expect(hasTeamFromSettings('{"pieces":"dhv-band"}')).toBe(false)
+  expect(hasTeamFromSettings('{"pieces":"dhv-team"}')).toBe(true)
+  expect(() => hasTeamFromSettings('{oops')).toThrow()
+})
+
+test('a notes hook counts as here with the team part or the handoff part', () => {
+  expect(hasNotesFromSettings('{}')).toBe(true)
+  expect(hasNotesFromSettings('{"pieces":["dhv-band","dhv-team"]}')).toBe(true)
+  expect(hasNotesFromSettings('{"pieces":["dhv-band","handoff","qa"]}')).toBe(true)
+  expect(hasNotesFromSettings('{"pieces":"handoff"}')).toBe(true)
+  expect(hasNotesFromSettings('{"pieces":["dhv-band","qa"]}')).toBe(false)
+  expect(hasNotesFromSettings('{"pieces":[]}')).toBe(false)
+  expect(hasTeamFromSettings('{"pieces":["dhv-band","handoff"]}')).toBe(false) // no Start with the handoff part alone
+  expect(() => hasNotesFromSettings('{oops')).toThrow()
 })
 
 test('commands are found plain or under their plugin name', () => {
@@ -660,6 +684,15 @@ test('the row opens with the DHVmed logo, and its buttons are not dimmed', async
   await ui.unmount()
 })
 
+test('picked parts (the public parts repo, people outside DHV): no DHVmed logo, the buttons stay', async ($, on) => {
+  await boot($, on, { settings: '{"seat":"team","pieces":["dhv-band","qa"]}' })
+  await reply($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Image', key: 'dhv-logo' })).toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: 'handoff' })).toBeDefined()
+  await ui.unmount()
+})
+
 test('a subscription never sees dollars, whatever the settings say', async ($, on) => {
   await boot($, on, {
     settings: '{"language":"en","seat":"gateway"}',
@@ -753,6 +786,39 @@ test('the cold hold follows the same switches and lines as the hook', () => {
   expect(parentDir('C:\\')).toBeNull()
   expect(parentDir('/home')).toBe('/')
   expect(parentDir('/')).toBeNull()
+})
+
+test('parts picked without the team part: no Start, the row itself still shows', async ($, on) => {
+  await boot($, on, { settings: '{"pieces":["dhv-band","qa"]}' })
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await ui.find({ type: 'Button', key: 'start' })).toBeUndefined()
+    expect((await ui.find({ type: 'Text', text: /^צ'אט/ }))?.text).toContain('31%')
+    await ui.unmount()
+  }
+})
+
+test('parts picked with the team part: Start as on a full install', async ($, on) => {
+  await boot($, on, { settings: '{"pieces":["dhv-band","dhv-team"]}' })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'start' }))?.text).toBe('התחלה')
+  await ui.unmount()
+})
+
+test('without the team part a long cold chat is not held: no notes hook stands behind the question', async ($, on) => {
+  const w = coldWorld({ settings: '{"language":"he","pieces":["dhv-band"]}', answer: 'לשלוח בכל זאת' })
+  await boot($, on, w)
+  const r = await send($, 'עוד שאלה')
+  expect(r.text).toBe('עוד שאלה')
+  expect(w.asked).toEqual([])
+})
+
+test('with the handoff part a long cold chat asks as on a full install', async ($, on) => {
+  const w = coldWorld({ settings: '{"language":"he","pieces":["dhv-band","handoff"]}', answer: 'לשלוח בכל זאת' })
+  await boot($, on, w)
+  const r = await send($, 'עוד שאלה')
+  expect(r.text).toBe('עוד שאלה')
+  expect(w.asked).toEqual([coldQuestion('he', 90, false)])
 })
 
 test('a long chat gone cold asks in Hebrew; send anyway goes through and tells the hook', async ($, on) => {
@@ -1010,6 +1076,23 @@ test('a turn that saved notes shows the box; צ\'אט חדש runs /clear and the
   expect(seen.toasts).toEqual([])
   expect(await offered($)).toBe(0)
   expect(await lastButton($)).toBe('handoff:סיכום')
+})
+
+test('without the team part saved notes show no box: no hook would hand them to a fresh chat', async ($, on) => {
+  const { world } = newChatWorld(on, { settings: '{"language":"he","pieces":["dhv-band","qa"]}' })
+  const { clock } = await boot($, on, world)
+  await turn($, clock, () => saveNotes(world, T0 + 1000))
+  expect((await box($)).isShown).toBe(false)
+})
+
+test('with the handoff part saved notes show the box, but no Start button', async ($, on) => {
+  const { world } = newChatWorld(on, { settings: '{"language":"he","pieces":["dhv-band","handoff"]}' })
+  const { clock } = await boot($, on, world)
+  await turn($, clock, () => saveNotes(world, T0 + 1000))
+  expect((await box($)).isShown).toBe(true)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Button', key: 'start' })).toBeUndefined()
+  await ui.unmount()
 })
 
 test('"stay here" closes the box and leaves the chat as it is; the next handoff shows it again', async ($, on) => {

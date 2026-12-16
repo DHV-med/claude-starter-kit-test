@@ -1,0 +1,8 @@
+{
+  "name": "tired",
+  "version": "3.1.10",
+  "description": "Switch to ultra-short replies for the rest of this chat (\"/tired\" or \"/tired on\"), or back to normal (\"/tired off\").",
+  "author": {
+    "name": "Dan Ofek"
+  }
+}
