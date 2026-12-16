@@ -2,9 +2,16 @@
 
 This file is for Claude on the test PC, as the test folder's CLAUDE.md (or pasted into a chat).
 
-**Act on it only when the person's message starts with `kit test`, `check` or `done`.** That chat is the helper
-chat. Every other message, in any chat in this folder, is ordinary work: do it as usual and do not mention this
-file. Those other chats are the thing being tested.
+**Act on it only when the person's message starts with `kit test`, `kit test fresh`, `check`, `done` or
+`restore`.** That chat is the helper chat. Every other message, in any chat in this folder, is ordinary work: do
+it as usual and do not mention this file. Those other chats are the thing being tested.
+
+Two runs, each started on its own:
+- `kit test`: an **update**, the way a colleague who has the kit gets a new version (the sections below, up to
+  "The fresh run").
+- `kit test fresh`: a **first install**, the way a new colleague meets the kit (section "The fresh run" at the
+  end). Match `kit test fresh` before `kit test`. Write the run's name at the top of `kit-test-results.md`;
+  `check` and `done` follow the run named there.
 
 ## How the helper works
 - The person looks and presses. You run every command and read every log; never ask them to run PowerShell or
@@ -115,3 +122,95 @@ Note the time and print block 3, then "send `done`".
 
 Finish `kit-test-results.md`: the table of all ticks, and under it the log's lines since `kit test`. Reply with
 the table only (tick, pass / fail, a few words) and one line saying where the file is.
+
+## The fresh run
+This PC already has the kit and the person's own settings. The fresh run puts aside only what a new colleague
+would not have yet (the kit's switches and tour progress, the row's memory, the kit's defaults and its plugin
+entries in Claude Code's settings, the about-me note, the one-time settings backup), installs the test kit as a
+first install, and `restore` puts every one of them back. The sign-in, chats and everything else stay as they are.
+It cannot show the Claude app's first sign-in, or a PC without Python: say so in the results.
+
+**Guard:** while the folder `aside` exists in this folder, a fresh run was not restored. Then refuse `kit test`
+and `kit test fresh` alike and reply only "Send `restore` first." Never delete `aside` by hand.
+
+## `kit test fresh`
+1. Read and report as `kit test` step 1.
+2. Put aside, then strip (run as written):
+
+   ```powershell
+   $a = "$env:USERPROFILE\Documents\Claude\kit-test\aside"; $c = "$env:USERPROFILE\.claude"
+   if (Test-Path $a) { throw 'aside exists: send restore first' }
+   New-Item -ItemType Directory $a | Out-Null
+   $m = [ordered]@{ made = (Get-Date).ToUniversalTime().ToString('o'); files = [ordered]@{} }
+   foreach ($n in 'dhv-kit.json', 'state\dhv-band-kit.json', 'settings.json', 'settings.json.before-dhv-kit', 'CLAUDE.md') {
+     $p = Join-Path $c $n; $m.files[$n] = [bool](Test-Path $p)
+     if (Test-Path $p) { Copy-Item $p (Join-Path $a ($n -replace '\\', '__')) -ErrorAction Stop }
+   }
+   [IO.File]::WriteAllText("$a\manifest.json", ($m | ConvertTo-Json))
+   Remove-Item "$c\dhv-kit.json", "$c\state\dhv-band-kit.json", "$c\settings.json.before-dhv-kit" -ErrorAction SilentlyContinue
+   $u8 = New-Object Text.UTF8Encoding $false; $sp = "$c\settings.json"
+   if (Test-Path $sp) {
+     $s = Get-Content $sp -Raw | ConvertFrom-Json
+     foreach ($k in @{ model = 'sonnet'; autoCompactWindow = '300000'; cleanupPeriodDays = '60' }.GetEnumerator()) {
+       if ($s.PSObject.Properties[$k.Key] -and "$($s.($k.Key))" -eq $k.Value) { $s.PSObject.Properties.Remove($k.Key) } }
+     if ($s.env) { foreach ($k in @{ CLAUDE_CODE_SUBAGENT_MODEL = 'sonnet'; CLAUDE_CODE_DISABLE_FAST_MODE = '1' }.GetEnumerator()) {
+       if ("$($s.env.($k.Key))" -eq $k.Value) { $s.env.PSObject.Properties.Remove($k.Key) } } }
+     if ($s.enabledPlugins) { foreach ($k in 'dhv-team@dhv-med', 'dhv-band@dhv-med') { $s.enabledPlugins.PSObject.Properties.Remove($k) } }
+     [IO.File]::WriteAllText($sp, ($s | ConvertTo-Json -Depth 100), $u8)
+   }
+   $cm = "$c\CLAUDE.md"
+   if (Test-Path $cm) { $t = [IO.File]::ReadAllText($cm)
+     $t2 = [regex]::Replace($t, '(?s)<!-- dhv-kit:start -->.*?<!-- dhv-kit:end -->\r?\n?', '')
+     if ($t2 -ne $t) { [IO.File]::WriteAllText($cm, $t2, $u8) } }
+   'Put aside: ' + (($m.files.GetEnumerator() | Where-Object Value | ForEach-Object Name) -join ', ')
+   ```
+
+   Any error: stop and say which line. The settings file must still read as JSON afterwards.
+3. Install the test kit with the same line as `kit test` step 2. Its output must start step 4 with `[4/5] Set the kit's
+   defaults` (not "already set": the strip missed one), and `settings.json.before-dhv-kit` must exist again.
+4. Read the versions on disk: 3.1.9 and 0.10.0, as `kit test` step 3. Do **not** set the row's memory.
+5. Write "fresh" at the top of `kit-test-results.md`, note the time, and print block F under this line: "Quit
+   Claude from the tray icon (Quit, not the X) and open it again. Do F1 to F4, then come back to this chat and
+   send `check`."
+
+### Block F
+F1. The row above the prompt: the DHVmed logo, then a התחלה button. Open a new chat in this folder: no box
+    under the row.
+F2. Press התחלה: a short welcome in Hebrew, then stage 1's questions as buttons. Answer them as a new colleague
+    would.
+F3. Carry on through the tour's stages; skip any you like (connecting tools on this account is fine to skip).
+F4. Open a new chat: no התחלה button any more.
+
+## `check` (fresh run)
+| tick | shows | if not |
+|---|---|---|
+| F1 | log: every `start` line reads `version=0.10.0`; `kit box=false team=3.1.9 band=0.10.0`; no `kit box=true` after the noted time | `box=true`: the row took it for an update (fail); no `kit` line: the row found no kit, or the memory was not put aside |
+| F2 | `~/.claude/dhv-kit.json` now exists with `tour.done` holding `about`, and with `seat` and `short_replies` | no file, or no `about`: the tour saved nothing (fail) |
+| F3 | `~/.claude/CLAUDE.md` holds `<!-- dhv-kit:start -->` and `<!-- dhv-kit:end -->` | no markers: the about-me note was not saved (fail) |
+| F4 | the person's notes only; the log does not show the button | |
+
+Then list, from `tour` in `dhv-kit.json`, the folder the tour made and the tools it connected: `restore` leaves
+them. Print "send `restore`".
+
+## `restore`
+1. Put everything back (run as written):
+
+   ```powershell
+   $a = "$env:USERPROFILE\Documents\Claude\kit-test\aside"; $c = "$env:USERPROFILE\.claude"
+   if (-not (Test-Path "$a\manifest.json")) { throw 'Nothing to restore: no fresh run was put aside.' }
+   $m = Get-Content "$a\manifest.json" -Raw | ConvertFrom-Json
+   foreach ($p in $m.files.PSObject.Properties) {
+     $dst = Join-Path $c $p.Name; $src = Join-Path $a ($p.Name -replace '\\', '__')
+     if ($p.Value) { Copy-Item $src $dst -Force -ErrorAction Stop
+       if ((Get-FileHash $src).Hash -ne (Get-FileHash $dst).Hash) { throw "not restored: $($p.Name)" } }
+     else { Remove-Item $dst -ErrorAction SilentlyContinue }
+   }
+   Rename-Item $a ('aside-restored-' + (Get-Date -Format 'yyyyMMdd-HHmm'))
+   'Put back: ' + (($m.files.PSObject.Properties | Where-Object Value | ForEach-Object Name) -join ', ')
+   'Removed (made by the fresh run): ' + (($m.files.PSObject.Properties | Where-Object { -not $_.Value } | ForEach-Object Name) -join ', ')
+   ```
+
+2. Run the install line of `kit test` step 2 again; its output must end with "Done. The DHV team kit is
+   installed (version 3.1.9)."
+3. Finish `kit-test-results.md` as in `done`, then say: the person's own setup is back, the tour's folder and
+   connected tools were left (name them), and to quit and reopen Claude. The update run (`kit test`) can follow.
